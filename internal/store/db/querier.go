@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	CountDeviceReadings(ctx context.Context, arg CountDeviceReadingsParams) (int64, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
@@ -22,6 +23,8 @@ type Querier interface {
 	GetMembershipBySlug(ctx context.Context, arg GetMembershipBySlugParams) (GetMembershipBySlugRow, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+	// Readings of one device in [from, to), oldest first. Org-scoped.
+	ListDeviceReadings(ctx context.Context, arg ListDeviceReadingsParams) ([]Reading, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
 	ListMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]ListMembershipsForUserRow, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)

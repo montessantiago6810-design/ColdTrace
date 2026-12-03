@@ -114,6 +114,9 @@ Requires Go 1.26, Node.js 22.17+, Docker with Compose and GNU Make.
 cp .env.example .env   # set POSTGRES_PASSWORD, MQTT_ADMIN_PASSWORD and COLDTRACE_DEMO_PASSWORD
 make dev               # Compose stack, migrations, demo accounts, API on :8080, dashboard on :5173
 make check             # vet, lint, tests, sqlc diff, svelte-check, Vitest
+make ingest            # MQTT ingestor (second terminal)
+make sim-register      # once: register 20 simulated sensors
+make simulate          # publish readings with duplicates, reordering, gaps and clock skew
 ```
 
 See [docs/setup.md](docs/setup.md) for every target, the environment variables, the demo accounts and CI.

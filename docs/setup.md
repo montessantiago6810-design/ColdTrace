@@ -53,6 +53,58 @@ when it is registered (see [device identity](security/device-identity.md)).
 Changing `MQTT_ADMIN_PASSWORD` after the first start has no effect on an
 existing volume; `docker compose down -v` starts over.
 
+### Readings from the simulator
+
+With `make dev` running, in two more terminals:
+
+```sh
+make ingest                       # subscribes to every device's readings topic
+make sim-register SIM_DEVICES=20  # once: registers SIM-0001… as devi@nordic-pharma.example
+make simulate                     # 120 readings per device, with duplicates, reordering, gaps and a skewed clock
+```
+
+`make sim-register` signs in with `COLDTRACE_DEMO_PASSWORD` (or
+`COLDTRACE_SIM_PASSWORD`) and writes each device's one-time broker
+credentials to `.sim/fleet.json` (mode 0600, git-ignored). `make simulate`
+connects once per device with those credentials, so the simulator goes
+through the same ACLs as real sensors. Useful flags (`SIM_ARGS`, see
+`go run ./cmd/simulator run -h`):
+
+| Flag | Meaning |
+|---|---|
+| `-ticks`, `-interval`, `-start` | Readings per device, measuring interval (1m), start time (default: so the run ends now) |
+| `-tick-delay` | Real time between ticks; 0 publishes as fast as the broker acknowledges |
+| `-seed` | Same seed and flags → the same stream, byte for byte |
+| `-duplicates` | Probability a reading is published twice |
+| `-reorder`, `-reorder-max-delay` | Probability a reading is held back up to N ticks |
+| `-gaps`, `-gap-ticks` | Probability a device goes silent for N ticks (its seq numbers are skipped) |
+| `-skewed-devices`, `-skew` | The first N devices report a clock running ahead |
+| `-door-open` | Probability per tick that a door opens and the temperature climbs |
+| `-print` | Write the messages as JSON lines instead of publishing |
+
+The ingestor creates its own subscribe-only broker account
+(`coldtrace-ingestor`, password `COLDTRACE_INGEST_MQTT_PASSWORD`) through
+the admin connection at start, then:
+
+- subscribes to `coldtrace/v1/orgs/+/devices/+/readings` with QoS 1 and a
+  persistent session, with automatic acknowledgements turned off;
+- validates each payload (`internal/ingest/reading.go`); malformed ones are
+  counted, logged by code and device ID (never by content) and dropped;
+- collects up to `COLDTRACE_INGEST_BATCH_SIZE` readings or waits
+  `COLDTRACE_INGEST_FLUSH_INTERVAL`, `COPY`s them into a transaction-local
+  staging table and inserts them with `ON CONFLICT DO NOTHING`, keeping only
+  readings of active devices of the organization named in the topic;
+- acknowledges the messages only after that transaction commits. If the
+  database is down the batch is retried; if the ingestor stops, the broker
+  keeps the unacknowledged messages for its next start.
+
+Redelivered and duplicate readings are dropped by the unique key
+`(device_id, seq, measured_at)`. Every 30 seconds the ingestor logs its
+counters (received, inserted, duplicates, unknown device, rejected).
+`deploy/mosquitto/mosquitto.conf` raises `max_inflight_messages` to 1000:
+the broker must allow a full batch of unacknowledged deliveries, otherwise
+batches never fill and its queue overflows under load.
+
 ### Demo accounts
 
 | Email | Organization | Roles |
@@ -97,6 +149,8 @@ Run `make help` for the full list.
 | `make migrate` / `make migrate-status` | Apply migrations / show which are applied |
 | `make seed` | Create or reset the demo organizations and accounts |
 | `make api` / `make web` | Run only the API / only the dashboard |
+| `make ingest` | Run the MQTT ingestor |
+| `make sim-register` / `make simulate` | Register simulated sensors / publish simulated readings (`SIM_DEVICES`, `SIM_ARGS`) |
 | `make check` | `vet`, `lint`, `test`, `sqlc-check`, `web-check`, `web-test` |
 | `make test-race` | Go unit tests with the race detector |
 | `make test-integration` | Store tests against TimescaleDB, broker ACL tests against Mosquitto (see below) |
@@ -140,6 +194,9 @@ unset.
 | `COLDTRACE_MQTT_URL` | none | Broker for device provisioning (`tcp://`, `ssl://` or `mqtts://`; production needs TLS). Without it, or if the broker is unreachable at start-up, device registration and revocation answer 503 |
 | `COLDTRACE_MQTT_ADMIN_USERNAME` / `COLDTRACE_MQTT_ADMIN_PASSWORD` | none | Dynamic security admin; required with `COLDTRACE_MQTT_URL` |
 | `COLDTRACE_DEMO_PASSWORD` | none | `cmd/seed` only: password for every demo account, 12+ characters |
+| `COLDTRACE_INGEST_MQTT_PASSWORD` | none | `cmd/ingestor` only (required, 16+ characters): password of the ingestor's broker account, set at every start |
+| `COLDTRACE_INGEST_BATCH_SIZE` | `500` | Most readings per transaction, 1–5000. Keep it at or below the broker's `max_inflight_messages` |
+| `COLDTRACE_INGEST_FLUSH_INTERVAL` | `250ms` | Longest wait before a partial batch is written, 10ms–10s |
 
 Invalid values stop the binary at start-up with one line per problem. The
 database URL and passwords are never written to logs or error messages.
@@ -181,7 +238,7 @@ removed. It is skipped unless `COLDTRACE_TEST_MQTT_URL` is set.
 | Go | `go mod verify`, `go mod tidy -diff`, `go vet` (with and without the `integration` tag), golangci-lint, `go test -race`, integration tests on TimescaleDB via testcontainers |
 | sqlc generated code | `sqlc diff`, so generated code always matches the queries |
 | SvelteKit | `npm ci`, svelte-check (warnings fail), Vitest, production build |
-| Compose stack and migrations | `make infra`, migrate up → down to 0 → up, `make seed` twice, device ACL test on the Compose broker, then health check, demo sign-in and a device registration on the built API |
+| Compose stack and migrations | `make infra`, migrate up → down to 0 → up, `make seed` twice, device ACL test on the Compose broker, then health check, demo sign-in and a device registration on the built API; `readings` is a hypertable; the ingestor and 5 simulated sensors with duplicates, reordering and gaps store every distinct reading exactly once, and a replay of the same stream stores nothing new |
 
 ## Architecture (current state)
 
@@ -191,21 +248,24 @@ flowchart LR
         WEB[SvelteKit dashboard<br/>127.0.0.1:5173]
         API[Go API cmd/api<br/>127.0.0.1:8080]
         MIG[cmd/migrate]
+        ING[cmd/ingestor]
+        SIM[cmd/simulator]
     end
     subgraph compose[Docker Compose]
         DB[(PostgreSQL 17 + TimescaleDB<br/>127.0.0.1:5432)]
         MQ[Mosquitto<br/>127.0.0.1:1883]
     end
-    DEV[Simulated device]
     WEB -- server-side fetch /api/v1/health --> API
     MIG -- goose migrations --> DB
     API -- users, sessions, memberships, devices --> DB
     API -- dynamic security commands<br/>(per-device client + role) --> MQ
-    DEV -- publish own topics only --> MQ
-    MQ -. read by the ingestor in a later milestone .-> DB
+    SIM -- register devices --> API
+    SIM -- QoS 1, one client per device,<br/>own topics only --> MQ
+    MQ -- readings, QoS 1 --> ING
+    ING -- COPY + ON CONFLICT DO NOTHING,<br/>then PUBACK --> DB
 ```
 
-The target architecture, with the ingestor, evaluator and worker, is in the
+The target architecture, with the evaluator and worker, is in the
 [README](../README.md#architecture). [ADR 0001](adr/0001-one-go-module-several-binaries.md)
 explains why every binary lives in one Go module.
 

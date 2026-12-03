@@ -62,6 +62,22 @@ run: web-deps ## Run the API and the dashboard dev server (Ctrl-C stops both)
 api: ## Run only the Go API
 	@$(LOAD_ENV) $(GO) run ./cmd/api
 
+.PHONY: ingest
+ingest: ## Run the MQTT ingestor (readings -> TimescaleDB)
+	@$(LOAD_ENV) $(GO) run ./cmd/ingestor
+
+SIM_FLEET   ?= .sim/fleet.json
+SIM_DEVICES ?= 20
+SIM_ARGS    ?= -ticks 120 -duplicates 0.02 -reorder 0.02 -gaps 0.002 -skewed-devices 1
+
+.PHONY: sim-register
+sim-register: ## Register SIM_DEVICES simulated sensors as the demo device admin (credentials in .sim/)
+	@$(LOAD_ENV) $(GO) run ./cmd/simulator register -api "$${COLDTRACE_API_URL:-http://127.0.0.1:8080}" -devices $(SIM_DEVICES) -fleet $(SIM_FLEET)
+
+.PHONY: simulate
+simulate: ## Publish simulated readings with faults (SIM_ARGS) through the broker
+	@$(LOAD_ENV) $(GO) run ./cmd/simulator run -fleet $(SIM_FLEET) -mqtt "$${COLDTRACE_MQTT_URL:-tcp://127.0.0.1:1883}" $(SIM_ARGS)
+
 .PHONY: web
 web: web-deps ## Run only the SvelteKit dev server
 	@$(LOAD_ENV) cd web && $(NPM) run dev

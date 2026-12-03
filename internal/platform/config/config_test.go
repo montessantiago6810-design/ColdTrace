@@ -48,6 +48,9 @@ func TestLoadOverrides(t *testing.T) {
 		SessionMaxAge:      12 * time.Hour,
 		SessionIdleTimeout: 2 * time.Hour,
 		CookieSecure:       true, // staging
+
+		IngestBatchSize:     500,
+		IngestFlushInterval: 250 * time.Millisecond,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -199,5 +202,48 @@ func TestLoadIdleLongerThanMaxAge(t *testing.T) {
 	_, err := Load(env(map[string]string{"COLDTRACE_SESSION_MAX_AGE": "1h", "COLDTRACE_SESSION_IDLE_TIMEOUT": "2h"}))
 	if err == nil || !strings.Contains(err.Error(), "must not exceed") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoadIngest(t *testing.T) {
+	cfg, err := Load(env(map[string]string{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngestBatchSize != 500 || cfg.IngestFlushInterval != 250*time.Millisecond || cfg.IngestMQTTPassword != "" {
+		t.Fatalf("defaults %+v", cfg)
+	}
+	if err := cfg.RequireIngest(); err == nil {
+		t.Fatal("RequireIngest without database, broker and password must fail")
+	}
+
+	cfg, err = Load(env(map[string]string{
+		"COLDTRACE_DATABASE_URL":          "postgres://u:p@db:5432/coldtrace",
+		"COLDTRACE_MQTT_URL":              "tcp://127.0.0.1:1883",
+		"COLDTRACE_MQTT_ADMIN_USERNAME":   "coldtrace-admin",
+		"COLDTRACE_MQTT_ADMIN_PASSWORD":   "s3cret value",
+		"COLDTRACE_INGEST_MQTT_PASSWORD":  "ingest-password-16",
+		"COLDTRACE_INGEST_BATCH_SIZE":     "2000",
+		"COLDTRACE_INGEST_FLUSH_INTERVAL": "50ms",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.IngestBatchSize != 2000 || cfg.IngestFlushInterval != 50*time.Millisecond || cfg.RequireIngest() != nil {
+		t.Fatalf("cfg %+v", cfg)
+	}
+
+	_, err = Load(env(map[string]string{
+		"COLDTRACE_INGEST_MQTT_PASSWORD":  "short-secret",
+		"COLDTRACE_INGEST_BATCH_SIZE":     "0",
+		"COLDTRACE_INGEST_FLUSH_INTERVAL": "1h",
+	}))
+	for _, want := range []string{"COLDTRACE_INGEST_MQTT_PASSWORD", "COLDTRACE_INGEST_BATCH_SIZE", "COLDTRACE_INGEST_FLUSH_INTERVAL"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v does not mention %s", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "short-secret") {
+		t.Error("the password must not be echoed")
 	}
 }
