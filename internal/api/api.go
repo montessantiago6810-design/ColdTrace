@@ -9,6 +9,7 @@ import (
 
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
+	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/httpx"
 )
 
@@ -25,6 +26,13 @@ type Options struct {
 	Devices *devices.Service
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
+
+	// Backfill enables POST /api/v1/ingest/backfill for gateways.
+	Backfill ingest.BackfillStore
+	// BackfillConcurrency bounds concurrent batch writes (default 4).
+	BackfillConcurrency int
+	// Now is the server clock (default time.Now).
+	Now func() time.Time
 }
 
 // HealthResponse is the body of GET /api/v1/health.
@@ -57,6 +65,9 @@ func NewHandler(opts Options) http.Handler {
 
 	if opts.Auth != nil {
 		registerIdentityRoutes(mux, opts, logger)
+	}
+	if opts.Backfill != nil {
+		mux.Handle("POST /api/v1/ingest/backfill", newBackfillHandler(opts, logger))
 	}
 
 	return httpx.RequestID(httpx.AccessLog(logger)(mux))

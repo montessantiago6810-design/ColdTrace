@@ -33,7 +33,8 @@ const (
 	// server. Smaller skews are stored; skew = measured_at - received_at.
 	MaxFutureSkew = 24 * time.Hour
 	// MaxAge rejects readings older than this on live MQTT delivery.
-	// Older buffered data goes through the gateway backfill endpoint.
+	// Older buffered data goes through the gateway backfill endpoint,
+	// which accepts up to MaxBackfillAge.
 	MaxAge = 30 * 24 * time.Hour
 )
 
@@ -135,7 +136,11 @@ func (p Payload) Validate(orgID, deviceID uuid.UUID, receivedAt time.Time, sourc
 	if measured.After(receivedAt.Add(MaxFutureSkew)) {
 		return Reading{}, &PayloadError{Code: CodeOutOfRange, Field: "measuredAt"}
 	}
-	if source == SourceMQTT && measured.Before(receivedAt.Add(-MaxAge)) {
+	maxAge := MaxAge
+	if source == SourceBackfill {
+		maxAge = MaxBackfillAge
+	}
+	if measured.Before(receivedAt.Add(-maxAge)) {
 		return Reading{}, &PayloadError{Code: CodeOutOfRange, Field: "measuredAt"}
 	}
 	return Reading{

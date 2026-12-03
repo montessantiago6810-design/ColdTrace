@@ -101,6 +101,12 @@ the admin connection at start, then:
 Redelivered and duplicate readings are dropped by the unique key
 `(device_id, seq, measured_at)`. Every 30 seconds the ingestor logs its
 counters (received, inserted, duplicates, unknown device, rejected).
+Gateways that were offline send their buffered readings to the API instead:
+signed batches to `POST /api/v1/ingest/backfill`, stored with the same
+validation and the same idempotent write. The payload schema, the signature
+scheme, the guarantees and throughput numbers are in
+[ingestion.md](ingestion.md).
+
 `deploy/mosquitto/mosquitto.conf` raises `max_inflight_messages` to 1000:
 the broker must allow a full batch of unacknowledged deliveries, otherwise
 batches never fill and its queue overflows under load.
@@ -257,7 +263,7 @@ flowchart LR
     end
     WEB -- server-side fetch /api/v1/health --> API
     MIG -- goose migrations --> DB
-    API -- users, sessions, memberships, devices --> DB
+    API -- users, sessions, memberships, devices,<br/>signed gateway backfill batches --> DB
     API -- dynamic security commands<br/>(per-device client + role) --> MQ
     SIM -- register devices --> API
     SIM -- QoS 1, one client per device,<br/>own topics only --> MQ

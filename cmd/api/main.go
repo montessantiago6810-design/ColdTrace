@@ -63,6 +63,7 @@ func run() error {
 		opts.Cookie = auth.CookieConfig{Secure: cfg.CookieSecure}
 		opts.Members = authStore
 		opts.Devices = devices.NewService(store.NewDeviceStore(pool), prov, nil, logger)
+		opts.Backfill = store.NewBackfillStore(pool)
 	}
 
 	srv := &http.Server{

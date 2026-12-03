@@ -27,7 +27,7 @@ const latestVersion = 3
 
 // databaseURL returns COLDTRACE_TEST_DATABASE_URL when set (an empty,
 // disposable database), otherwise starts a TimescaleDB container.
-func databaseURL(t *testing.T) string {
+func databaseURL(t testing.TB) string {
 	t.Helper()
 	if dsn := os.Getenv("COLDTRACE_TEST_DATABASE_URL"); dsn != "" {
 		return dsn
@@ -50,7 +50,7 @@ func databaseURL(t *testing.T) string {
 	return dsn
 }
 
-func migratedPool(t *testing.T) (*pgxpool.Pool, *store.Migrator) {
+func migratedPool(t testing.TB) (*pgxpool.Pool, *store.Migrator) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

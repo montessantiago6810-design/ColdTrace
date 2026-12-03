@@ -99,7 +99,7 @@ coldtrace/
 | Week | Focus | Status |
 |---|---|---|
 | Week 1 | **Domain design & Go/SvelteKit bootstrap** — Add charter, rule catalog draft, ADR 0001 and Go API skeleton, scaffold SvelteKit dashboard, Compose stack and sqlc queries | ✅ Done |
-| Week 2 | **Orgs, device registry & ingestion** — Add orgs, session auth and device registry with broker ACLs, add readings hypertable, MQTT ingestor and fleet simulator, add gateway backfill endpoint and ingestion tests | Planned |
+| Week 2 | **Orgs, device registry & ingestion** — Add orgs, session auth and device registry with broker ACLs, add readings hypertable, MQTT ingestor and fleet simulator, add gateway backfill endpoint and ingestion tests | ✅ Done |
 | Week 3 | **Shipments, profiles & assignments** — Add versioned product profiles and shipment lifecycle, add non-overlapping device assignments and shipment views, add continuous aggregate rollups | Planned |
 | Week 4 | **Rule engine, MKT & alerts** — Add pure excursion, gap and MKT rules with golden fixtures, add windowed evaluator with watermarks and alerts, add acknowledgment and escalation | Planned |
 | Week 5 | **Live dashboard, case files & staging** — Add org-scoped SSE stream, dispatcher board and case files, add Postgres-backed job queue and pipeline telemetry, provision staging environment | Planned |
@@ -124,6 +124,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 ## Documentation
 
 - [Local setup, environment variables and CI](docs/setup.md)
+- [Ingestion: guarantees, payload schema, gateway backfill](docs/ingestion.md)
 - [Charter, personas and glossary](docs/charter.md)
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Role matrix](docs/security/role-matrix.md)

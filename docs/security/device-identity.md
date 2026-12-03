@@ -29,6 +29,12 @@ The password is shown once. The registry stores only its SHA-256
 A fast hash is enough for a random 256-bit secret, unlike a user password,
 which is hashed with argon2id.
 
+Gateways also use the secret to sign backfill batches over HTTPS: the HMAC
+key is the SHA-256 of the secret, so the API can check it against
+`devices.credential_hash` without storing the secret itself. See
+[ingestion](../ingestion.md#gateway-backfill) for the scheme and the
+[threat model](threat-model.md) for what that implies.
+
 The API creates the database row and the broker client in one step: the row
 is inserted in a transaction, the broker client is provisioned, and only
 then is the transaction committed. If the broker refuses or cannot be

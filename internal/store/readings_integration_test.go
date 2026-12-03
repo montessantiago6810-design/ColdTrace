@@ -25,7 +25,7 @@ type readingFixture struct {
 }
 
 // readingSetup registers two nordic sensors (one revoked) and one fresh-fleet sensor.
-func readingSetup(t *testing.T) readingFixture {
+func readingSetup(t testing.TB) readingFixture {
 	t.Helper()
 	pool := seeded(t)
 	ctx := context.Background()

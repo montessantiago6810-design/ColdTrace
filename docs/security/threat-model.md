@@ -58,6 +58,10 @@ flowchart LR
 | T13 | A lost or stolen device keeps publishing | Revocation deletes the broker client (disconnecting it) before the registry commits; a revoked device cannot be re-enabled and its serial cannot be registered again | `TestRevokedDevices`, `TestRevoke`, live revoke check |
 | T14 | Registry and broker disagree after a failure | Registration provisions the broker before commit and removes the client if the commit fails; revocation answers 503 and keeps the device active if the broker cannot be reached; the dashboard waits longer than the API's broker timeout so the 503 reaches the user | `devices` service tests, live broker-outage check |
 | T15 | Broker admin credentials leak | Only the API holds them (env vars, never logged); anonymous access is off; local defaults only in `.env.example` | config tests |
+| T16 | Someone posts forged readings to the backfill endpoint | Each batch carries an HMAC-SHA256 over device ID, timestamp and the exact body, keyed by the gateway's credential; only active `gateway` devices may sign; every failure is one 401, checked before the body is parsed | `TestBackfillAuthentication`, `TestSignatureRefused` |
+| T17 | A captured backfill request is replayed | The timestamp must be within 5 minutes; inside the window a replay only produces duplicates, which the unique key drops | `TestBackfillAfterOutage`, `TestSignatureAccepted` |
+| T18 | A gateway writes readings for another organization's devices | The organization comes from the signing gateway; readings of devices that are not active in it are refused per reading, and the write joins on org + active device again | `TestBackfillRejectsReadingsOneByOne`, `TestBackfillStoreOnPostgres`, live check |
+| T19 | Backfill floods the database | 256 KiB / 1,000 readings per batch, at most 4 batches written at once per instance, the rest get `503 busy` | `TestBackfillBackpressure`, `TestBackfillRequestShape` |
 
 ## Accepted risks and open items
 
@@ -65,11 +69,19 @@ flowchart LR
   loopback. Deployments must use `ssl://`/`mqtts://`; the API accepts those
   schemes but certificate setup is not documented yet.
 - **No device secret rotation.** A suspected leak means revoking and
-  registering a replacement with a new serial. Rotation in place is planned
-  with the gateway backfill work.
-- **Readings are not signed yet.** Topic ACLs stop one device from
+  registering a replacement with a new serial. Rotation in place is still
+  planned.
+- **Live readings are not signed.** Topic ACLs stop one device from
   impersonating another, but a stolen credential can publish false readings
-  until revoked. Device-signed backfill batches come with ingestion.
+  until revoked. Backfill batches are signed (T16), live MQTT messages are
+  not.
+- **The backfill key is the stored credential hash.** Gateways sign with
+  the SHA-256 of their secret, which is what `devices.credential_hash`
+  holds. Anyone who can read that column can sign backfill batches for any
+  gateway (not connect to the broker, which keeps its own salted hash).
+  Database read access is already a full compromise of reading data; a
+  separate signing key per gateway, stored encrypted, is the planned fix
+  together with secret rotation.
 - **No per-IP login throttling.** The limiter is per email. A spray across
   many emails is slowed only by argon2id cost. To be revisited behind a real
   reverse proxy.

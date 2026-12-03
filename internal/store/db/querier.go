@@ -11,12 +11,16 @@ import (
 )
 
 type Querier interface {
+	ActiveDeviceIDs(ctx context.Context, arg ActiveDeviceIDsParams) ([]uuid.UUID, error)
 	CountDeviceReadings(ctx context.Context, arg CountDeviceReadingsParams) (int64, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	GetDevice(ctx context.Context, arg GetDeviceParams) (Device, error)
+	// Backfill signature check: the device in any organization. The caller
+	// answers every failure the same way, so the org is not part of the key.
+	GetDeviceCredential(ctx context.Context, id uuid.UUID) (GetDeviceCredentialRow, error)
 	// A session is live when it is not revoked, not past its absolute expiry,
 	// used within the idle window, and its user is not disabled.
 	GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error)

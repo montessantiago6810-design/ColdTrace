@@ -12,6 +12,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeDeviceIDs = `-- name: ActiveDeviceIDs :many
+SELECT id
+FROM devices
+WHERE org_id = $1 AND id = ANY($2::uuid[]) AND status = 'active'
+`
+
+type ActiveDeviceIDsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+func (q *Queries) ActiveDeviceIDs(ctx context.Context, arg ActiveDeviceIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, activeDeviceIDs, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createDevice = `-- name: CreateDevice :one
 INSERT INTO devices (org_id, serial, kind, display_name, calibration_due_on, credential_hash, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -83,6 +114,35 @@ func (q *Queries) GetDevice(ctx context.Context, arg GetDeviceParams) (Device, e
 		&i.CreatedBy,
 		&i.RevokedAt,
 		&i.RevokedBy,
+	)
+	return i, err
+}
+
+const getDeviceCredential = `-- name: GetDeviceCredential :one
+SELECT id, org_id, kind, status, credential_hash
+FROM devices
+WHERE id = $1
+`
+
+type GetDeviceCredentialRow struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	Kind           string
+	Status         string
+	CredentialHash []byte
+}
+
+// Backfill signature check: the device in any organization. The caller
+// answers every failure the same way, so the org is not part of the key.
+func (q *Queries) GetDeviceCredential(ctx context.Context, id uuid.UUID) (GetDeviceCredentialRow, error) {
+	row := q.db.QueryRow(ctx, getDeviceCredential, id)
+	var i GetDeviceCredentialRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Kind,
+		&i.Status,
+		&i.CredentialHash,
 	)
 	return i, err
 }

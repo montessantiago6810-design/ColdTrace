@@ -24,7 +24,7 @@ var fastParams = auth.PasswordParams{MemoryKiB: 64, Time: 1, Threads: 1}
 
 const demoPassword = "demo password 2026"
 
-func seeded(t *testing.T) *pgxpool.Pool {
+func seeded(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	pool, _ := migratedPool(t)
 	if err := store.SeedDemo(context.Background(), pool, demoPassword, fastParams); err != nil {
