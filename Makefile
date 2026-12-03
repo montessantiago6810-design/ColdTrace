@@ -23,7 +23,7 @@ help: ## List the available targets
 ## ---- Local stack ---------------------------------------------------------
 
 .PHONY: dev
-dev: infra migrate run ## Start Compose, migrate, then run the API and dashboard
+dev: infra migrate seed run ## Start Compose, migrate, seed demo accounts, then run the API and dashboard
 
 .env:
 	@echo "No .env found: copy .env.example to .env and set POSTGRES_PASSWORD." >&2
@@ -41,6 +41,10 @@ infra-down: ## Stop the Compose stack (data volumes are kept)
 migrate: ## Apply pending database migrations
 	@$(LOAD_ENV) $(GO) run ./cmd/migrate up
 
+.PHONY: seed
+seed: ## Load the fictional demo organizations and accounts (COLDTRACE_DEMO_PASSWORD)
+	@$(LOAD_ENV) $(GO) run ./cmd/seed
+
 .PHONY: migrate-status
 migrate-status: ## Show which migrations are applied
 	@$(LOAD_ENV) $(GO) run ./cmd/migrate status
@@ -57,6 +61,22 @@ run: web-deps ## Run the API and the dashboard dev server (Ctrl-C stops both)
 .PHONY: api
 api: ## Run only the Go API
 	@$(LOAD_ENV) $(GO) run ./cmd/api
+
+.PHONY: ingest
+ingest: ## Run the MQTT ingestor (readings -> TimescaleDB)
+	@$(LOAD_ENV) $(GO) run ./cmd/ingestor
+
+SIM_FLEET   ?= .sim/fleet.json
+SIM_DEVICES ?= 20
+SIM_ARGS    ?= -ticks 120 -duplicates 0.02 -reorder 0.02 -gaps 0.002 -skewed-devices 1
+
+.PHONY: sim-register
+sim-register: ## Register SIM_DEVICES simulated sensors as the demo device admin (credentials in .sim/)
+	@$(LOAD_ENV) $(GO) run ./cmd/simulator register -api "$${COLDTRACE_API_URL:-http://127.0.0.1:8080}" -devices $(SIM_DEVICES) -fleet $(SIM_FLEET)
+
+.PHONY: simulate
+simulate: ## Publish simulated readings with faults (SIM_ARGS) through the broker
+	@$(LOAD_ENV) $(GO) run ./cmd/simulator run -fleet $(SIM_FLEET) -mqtt "$${COLDTRACE_MQTT_URL:-tcp://127.0.0.1:1883}" $(SIM_ARGS)
 
 .PHONY: web
 web: web-deps ## Run only the SvelteKit dev server
@@ -89,8 +109,8 @@ test-race: ## Go unit tests with the race detector (needs cgo)
 	CGO_ENABLED=1 $(GO) test -race ./...
 
 .PHONY: test-integration
-test-integration: ## Store tests on TimescaleDB (Docker, or COLDTRACE_TEST_DATABASE_URL)
-	$(GO) test -tags integration -count=1 ./internal/store/...
+test-integration: ## Store tests on TimescaleDB (Docker, or COLDTRACE_TEST_DATABASE_URL); broker tests need COLDTRACE_TEST_MQTT_URL
+	$(GO) test -tags integration -count=1 ./internal/store/... ./internal/broker/...
 
 .PHONY: sqlc
 sqlc: ## Regenerate internal/store/db from the SQL queries

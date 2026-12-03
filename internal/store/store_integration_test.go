@@ -22,9 +22,12 @@ import (
 // timescaleImage matches the image in compose.yaml.
 const timescaleImage = "timescale/timescaledb:2.32.1-pg17"
 
+// latestVersion is the number of the newest migration.
+const latestVersion = 3
+
 // databaseURL returns COLDTRACE_TEST_DATABASE_URL when set (an empty,
 // disposable database), otherwise starts a TimescaleDB container.
-func databaseURL(t *testing.T) string {
+func databaseURL(t testing.TB) string {
 	t.Helper()
 	if dsn := os.Getenv("COLDTRACE_TEST_DATABASE_URL"); dsn != "" {
 		return dsn
@@ -47,7 +50,7 @@ func databaseURL(t *testing.T) string {
 	return dsn
 }
 
-func migratedPool(t *testing.T) (*pgxpool.Pool, *store.Migrator) {
+func migratedPool(t testing.TB) (*pgxpool.Pool, *store.Migrator) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -67,8 +70,8 @@ func migratedPool(t *testing.T) (*pgxpool.Pool, *store.Migrator) {
 	if _, err := m.DownTo(ctx, 0); err != nil {
 		t.Fatalf("reset schema: %v", err)
 	}
-	if v, err := m.Up(ctx); err != nil || v != 1 {
-		t.Fatalf("Up = %d, %v; want version 1", v, err)
+	if v, err := m.Up(ctx); err != nil || v != latestVersion {
+		t.Fatalf("Up = %d, %v; want version %d", v, err, latestVersion)
 	}
 	return pool, m
 }
@@ -155,7 +158,7 @@ func TestMigrationsRollBackCleanly(t *testing.T) {
 	if exists {
 		t.Fatal("organizations still exists after rolling back to 0")
 	}
-	if v, err := m.Up(ctx); err != nil || v != 1 {
+	if v, err := m.Up(ctx); err != nil || v != latestVersion {
 		t.Fatalf("Up after rollback = %d, %v", v, err)
 	}
 }

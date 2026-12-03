@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,46 @@ type Config struct {
 	// DatabaseURL is the PostgreSQL connection string. It is optional here;
 	// binaries that need the database call RequireDatabase.
 	DatabaseURL string
+
+	// SessionMaxAge is the absolute lifetime of a browser session.
+	SessionMaxAge time.Duration
+	// SessionIdleTimeout ends a session unused for this long.
+	SessionIdleTimeout time.Duration
+	// CookieSecure marks the session cookie Secure (and __Host- prefixed).
+	// It defaults to false only for local and test, and cannot be turned
+	// off in staging or production.
+	CookieSecure bool
+
+	// MQTTURL is the broker used to provision device credentials
+	// (tcp://, ssl:// or mqtts:// host:port). Optional; without it device
+	// registration answers 503.
+	MQTTURL string
+	// MQTTAdminUsername / MQTTAdminPassword: a dynamic security admin.
+	MQTTAdminUsername string
+	MQTTAdminPassword string
+
+	// IngestMQTTPassword is the password of the ingestor's broker account
+	// (broker.IngestorUsername). Required by cmd/ingestor only.
+	IngestMQTTPassword string
+	// IngestBatchSize is the most readings written per transaction.
+	IngestBatchSize int
+	// IngestFlushInterval bounds how long a partial batch waits.
+	IngestFlushInterval time.Duration
+}
+
+// RequireIngest reports what cmd/ingestor needs and is missing.
+func (c Config) RequireIngest() error {
+	var errs []error
+	if err := c.RequireDatabase(); err != nil {
+		errs = append(errs, err)
+	}
+	if c.MQTTURL == "" {
+		errs = append(errs, errors.New("COLDTRACE_MQTT_URL: required (with the admin account that provisions the ingestor)"))
+	}
+	if c.IngestMQTTPassword == "" {
+		errs = append(errs, errors.New("COLDTRACE_INGEST_MQTT_PASSWORD: required (16+ characters)"))
+	}
+	return errors.Join(errs...)
 }
 
 // RequireDatabase reports an error when no database URL is configured.
@@ -45,6 +86,12 @@ func Defaults() Config {
 		LogLevel:        slog.LevelInfo,
 		LogFormat:       "json",
 		ShutdownTimeout: 10 * time.Second,
+
+		SessionMaxAge:      12 * time.Hour,
+		SessionIdleTimeout: 2 * time.Hour,
+
+		IngestBatchSize:     500,
+		IngestFlushInterval: 250 * time.Millisecond,
 	}
 }
 
@@ -114,6 +161,10 @@ func Load(lookup LookupFunc) (Config, error) {
 		}
 	}
 
+	errs = append(errs, loadSession(lookup, &cfg)...)
+	errs = append(errs, loadMQTT(lookup, &cfg)...)
+	errs = append(errs, loadIngest(lookup, &cfg)...)
+
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
 	}
@@ -128,4 +179,104 @@ func get(lookup LookupFunc, key string) (string, bool) {
 	}
 	v = strings.TrimSpace(v)
 	return v, v != ""
+}
+
+func loadSession(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	if v, ok := get(lookup, "COLDTRACE_SESSION_MAX_AGE"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 15*time.Minute || d > 7*24*time.Hour {
+			errs = append(errs, fmt.Errorf("COLDTRACE_SESSION_MAX_AGE: must be a duration between 15m and 168h, got %q", v))
+		} else {
+			cfg.SessionMaxAge = d
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_SESSION_IDLE_TIMEOUT"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 5*time.Minute {
+			errs = append(errs, fmt.Errorf("COLDTRACE_SESSION_IDLE_TIMEOUT: must be a duration of at least 5m, got %q", v))
+		} else {
+			cfg.SessionIdleTimeout = d
+		}
+	}
+	if cfg.SessionIdleTimeout > cfg.SessionMaxAge {
+		errs = append(errs, errors.New("COLDTRACE_SESSION_IDLE_TIMEOUT: must not exceed COLDTRACE_SESSION_MAX_AGE"))
+	}
+
+	cfg.CookieSecure = cfg.Env != "local" && cfg.Env != "test"
+	if v, ok := get(lookup, "COLDTRACE_COOKIE_SECURE"); ok {
+		switch strings.ToLower(v) {
+		case "true", "1":
+			cfg.CookieSecure = true
+		case "false", "0":
+			if cfg.Env == "staging" || cfg.Env == "production" {
+				errs = append(errs, fmt.Errorf("COLDTRACE_COOKIE_SECURE: cannot be false in %s", cfg.Env))
+			} else {
+				cfg.CookieSecure = false
+			}
+		default:
+			errs = append(errs, fmt.Errorf("COLDTRACE_COOKIE_SECURE: must be true or false, got %q", v))
+		}
+	}
+	return errs
+}
+
+func loadMQTT(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	v, ok := get(lookup, "COLDTRACE_MQTT_URL")
+	user, hasUser := get(lookup, "COLDTRACE_MQTT_ADMIN_USERNAME")
+	pass, hasPass := lookup("COLDTRACE_MQTT_ADMIN_PASSWORD")
+	if !ok {
+		if hasUser {
+			errs = append(errs, errors.New("COLDTRACE_MQTT_ADMIN_USERNAME: set without COLDTRACE_MQTT_URL"))
+		}
+		return errs
+	}
+	u, err := url.Parse(v)
+	switch {
+	case err != nil || u.Host == "" || u.User != nil:
+		errs = append(errs, errors.New("COLDTRACE_MQTT_URL: must be scheme://host:port without credentials"))
+	case u.Scheme != "tcp" && u.Scheme != "ssl" && u.Scheme != "mqtts":
+		errs = append(errs, fmt.Errorf("COLDTRACE_MQTT_URL: scheme must be tcp, ssl or mqtts, got %q", u.Scheme))
+	case u.Scheme == "tcp" && cfg.Env == "production":
+		errs = append(errs, errors.New("COLDTRACE_MQTT_URL: production needs TLS (ssl:// or mqtts://)"))
+	default:
+		cfg.MQTTURL = v
+	}
+	if !hasUser {
+		errs = append(errs, errors.New("COLDTRACE_MQTT_ADMIN_USERNAME: required with COLDTRACE_MQTT_URL"))
+	}
+	if !hasPass || pass == "" {
+		errs = append(errs, errors.New("COLDTRACE_MQTT_ADMIN_PASSWORD: required with COLDTRACE_MQTT_URL"))
+	}
+	cfg.MQTTAdminUsername, cfg.MQTTAdminPassword = user, pass
+	return errs
+}
+
+func loadIngest(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	if v, ok := lookup("COLDTRACE_INGEST_MQTT_PASSWORD"); ok && v != "" {
+		if len(v) < 16 {
+			errs = append(errs, errors.New("COLDTRACE_INGEST_MQTT_PASSWORD: must be at least 16 characters"))
+		} else {
+			cfg.IngestMQTTPassword = v
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_INGEST_BATCH_SIZE"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 5000 {
+			errs = append(errs, fmt.Errorf("COLDTRACE_INGEST_BATCH_SIZE: must be an integer between 1 and 5000, got %q", v))
+		} else {
+			cfg.IngestBatchSize = n
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_INGEST_FLUSH_INTERVAL"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 10*time.Millisecond || d > 10*time.Second {
+			errs = append(errs, fmt.Errorf("COLDTRACE_INGEST_FLUSH_INTERVAL: must be a duration between 10ms and 10s, got %q", v))
+		} else {
+			cfg.IngestFlushInterval = d
+		}
+	}
+	return errs
 }

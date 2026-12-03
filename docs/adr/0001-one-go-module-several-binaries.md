@@ -17,6 +17,8 @@ ColdTrace needs an HTTP API with SSE, an MQTT ingestor, a rule evaluator, a back
 6. **Platform basics from day one.** Configuration comes from `COLDTRACE_*` environment variables, validated at start-up with every error reported at once; logs are structured JSON via `log/slog`; every request gets a request ID that is echoed in the response and logged.
 7. **HTTP routing.** The skeleton uses the standard library `ServeMux` with method patterns (Go 1.22+), so the module has no third-party dependencies yet. chi is added when the session and RBAC middleware land.
 
+   *Update 2026-12-03:* the session and RBAC middleware landed as plain `func(http.Handler) http.Handler` wrappers (`internal/auth`), and `ServeMux` path values (`{org}`, `{id}`) cover the routes, so chi was not needed. It stays an option if routing grows route groups that `ServeMux` handles poorly.
+
 ## Consequences
 
 - Shared `internal` packages keep the domain model in one place; binaries cannot drift apart on types or rule semantics.

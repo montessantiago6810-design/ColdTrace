@@ -21,3 +21,6 @@ build/
 .idea/
 .vscode/
 .DS_Store
+
+# Simulator fleet files (device credentials)
+.sim/

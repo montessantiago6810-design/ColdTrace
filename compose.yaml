@@ -22,15 +22,43 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Creates the dynamic security file with the admin account on first start.
+  # The file lives in the data volume; delete the volume to start over.
+  mosquitto-init:
+    image: eclipse-mosquitto:2.0.23
+    environment:
+      MQTT_ADMIN_USERNAME: ${MQTT_ADMIN_USERNAME:-coldtrace-admin}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:?set MQTT_ADMIN_PASSWORD in .env (see .env.example)}
+    volumes:
+      - mosquitto-data:/mosquitto/data
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        f=/mosquitto/data/dynamic-security.json
+        if [ ! -f "$$f" ]; then
+          mosquitto_ctrl dynsec init "$$f" "$$MQTT_ADMIN_USERNAME" "$$MQTT_ADMIN_PASSWORD" >/dev/null
+          echo "created $$f"
+        fi
+        chown mosquitto:mosquitto /mosquitto/data "$$f"
+        chmod 600 "$$f"
+    restart: "no"
+
   mosquitto:
     image: eclipse-mosquitto:2.0.23
+    depends_on:
+      mosquitto-init:
+        condition: service_completed_successfully
+    environment:
+      MQTT_ADMIN_USERNAME: ${MQTT_ADMIN_USERNAME:-coldtrace-admin}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD}
     ports:
       - "127.0.0.1:${MQTT_PORT:-1883}:1883"
     volumes:
       - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mosquitto-data:/mosquitto/data
     healthcheck:
-      test: ["CMD", "mosquitto_sub", "-h", "127.0.0.1", "-t", "$$SYS/broker/uptime", "-C", "1", "-W", "3"]
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -u \"$$MQTT_ADMIN_USERNAME\" -P \"$$MQTT_ADMIN_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3"]
       interval: 10s
       timeout: 5s
       retries: 10

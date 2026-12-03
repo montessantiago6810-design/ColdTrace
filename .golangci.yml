@@ -19,6 +19,8 @@ linters:
   settings:
     misspell:
       locale: US
+      ignore-rules:
+        - mosquitto # the Eclipse Mosquitto broker
     revive:
       rules:
         - name: exported

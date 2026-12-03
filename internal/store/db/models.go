@@ -8,7 +8,32 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Device struct {
+	ID               uuid.UUID
+	OrgID            uuid.UUID
+	Serial           string
+	Kind             string
+	DisplayName      string
+	CalibrationDueOn time.Time
+	Status           string
+	// SHA-256 of the device secret; the secret is shown once at registration.
+	CredentialHash []byte
+	CreatedAt      time.Time
+	CreatedBy      uuid.UUID
+	RevokedAt      *time.Time
+	RevokedBy      *uuid.UUID
+}
+
+type Membership struct {
+	OrgID  uuid.UUID
+	UserID uuid.UUID
+	// Charter roles. Checked server-side on every request (internal/auth).
+	Roles     []string
+	CreatedAt time.Time
+}
 
 // Tenants. Every org-owned row references organizations.id.
 type Organization struct {
@@ -16,4 +41,38 @@ type Organization struct {
 	Slug      string
 	Name      string
 	CreatedAt time.Time
+}
+
+// Append-only sensor readings; duplicates are dropped on insert (internal/store/readings.go).
+type Reading struct {
+	OrgID    uuid.UUID
+	DeviceID uuid.UUID
+	Seq      int64
+	// Device clock. Clock skew = measured_at - received_at, kept for the evaluator.
+	MeasuredAt time.Time
+	// When the ingestor received the message (server clock).
+	ReceivedAt time.Time
+	TempCMilli int32
+	DoorOpen   pgtype.Bool
+	BatteryPct pgtype.Int2
+	Source     string
+}
+
+type Session struct {
+	TokenHash  []byte
+	UserID     uuid.UUID
+	CsrfHash   []byte
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
+	RevokedAt  *time.Time
+}
+
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	CreatedAt    time.Time
+	DisabledAt   *time.Time
 }

@@ -90,17 +90,59 @@ jobs:
           go run ./cmd/migrate down-to 0
           go run ./cmd/migrate up
           go run ./cmd/migrate status
-      - name: API health check
+      - name: Seed demo accounts twice
+        run: |
+          make seed
+          make seed
+      - name: Device ACLs on the Compose broker
+        run: |
+          set -a; . ./.env; set +a
+          COLDTRACE_TEST_MQTT_URL="$COLDTRACE_MQTT_URL" \
+          COLDTRACE_TEST_MQTT_ADMIN_USERNAME="$COLDTRACE_MQTT_ADMIN_USERNAME" \
+          COLDTRACE_TEST_MQTT_ADMIN_PASSWORD="$COLDTRACE_MQTT_ADMIN_PASSWORD" \
+            go test -tags integration -count=1 -run TestDeviceACLsOnMosquitto -v ./internal/broker/
+      - name: API health, sign-in and device registration
         run: |
           set -a; . ./.env; set +a
           go build -o /tmp/coldtrace-api ./cmd/api
           /tmp/coldtrace-api &
           for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8080/api/v1/health && exit 0
+            curl -fsS http://127.0.0.1:8080/api/v1/health && break
             sleep 1
           done
-          echo "API did not become healthy" >&2
-          exit 1
+          login=$(curl -fsS -c /tmp/jar -H 'Content-Type: application/json' \
+            -d "{\"email\":\"devi@nordic-pharma.example\",\"password\":\"$COLDTRACE_DEMO_PASSWORD\"}" \
+            http://127.0.0.1:8080/api/v1/auth/login)
+          csrf=$(echo "$login" | jq -r .csrfToken)
+          curl -fsS -b /tmp/jar -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            -d '{"serial":"CI-0001","kind":"sensor","displayName":"CI probe","calibrationDueOn":"2030-01-01"}' \
+            http://127.0.0.1:8080/api/v1/orgs/nordic-pharma/devices | jq -e '.device.status == "active"' 
+      - name: Readings hypertable, ingestor and simulator
+        run: |
+          set -a; . ./.env; set +a
+          psql() { docker compose exec -T db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"; }
+          test "$(psql "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'readings'")" = 1
+          go build -o /tmp/coldtrace-ingestor ./cmd/ingestor
+          go build -o /tmp/coldtrace-simulator ./cmd/simulator
+          /tmp/coldtrace-ingestor &
+          /tmp/coldtrace-simulator register -api http://127.0.0.1:8080 -devices 5 -prefix CISIM -fleet /tmp/sim/fleet.json
+          start=$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)
+          args="-fleet /tmp/sim/fleet.json -start $start -seed 3 -ticks 120 -duplicates 0.1 -reorder 0.1 -gaps 0.01 -gap-ticks 5 -skewed-devices 1"
+          /tmp/coldtrace-simulator run $args -print > /tmp/sim/stream.jsonl
+          /tmp/coldtrace-simulator run $args -mqtt "$COLDTRACE_MQTT_URL"
+          # Every distinct reading exactly once, duplicates and reordering included.
+          want=$(jq -r '[.topic, .payload.seq, .payload.measuredAt] | @tsv' /tmp/sim/stream.jsonl | sort -u | wc -l)
+          for _ in $(seq 1 30); do
+            got=$(psql "SELECT count(*) FROM readings")
+            [ "$got" = "$want" ] && break
+            sleep 1
+          done
+          echo "readings stored: $got, distinct readings sent: $want"
+          test "$got" = "$want"
+          # Publishing the same stream again stores nothing new.
+          /tmp/coldtrace-simulator run $args -mqtt "$COLDTRACE_MQTT_URL"
+          sleep 3
+          test "$(psql "SELECT count(*) FROM readings")" = "$want"
       - name: Compose logs
         if: failure()
         run: docker compose logs
