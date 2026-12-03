@@ -52,8 +52,12 @@ At start-up the API sets the plugin's default access to deny publishing,
 receiving and subscribing, so anything not granted by a role is refused.
 Organization and device IDs are in the topic, so a device cannot publish
 readings for another device or another organization even if it guesses
-their IDs. The broker drops such publishes; `internal/broker`'s integration
-test checks this against a real Mosquitto.
+their IDs. The broker drops such publishes. A publish to a topic containing
+`+` or `#` is a protocol error, and the broker closes the device's
+connection. Devices cannot subscribe to anything, including `$SYS/#` and
+`$CONTROL/#`, and cannot send dynamic security commands. The integration
+tests in `internal/broker` check all of this against a real Mosquitto; see
+the [threat model](threat-model.md) for the full list.
 
 ## Revocation
 
@@ -64,7 +68,8 @@ refused. If the broker cannot be reached, the API answers 503 and the device
 stays active, so the registry never shows a revocation the broker has not
 applied. Revocation is final: a database trigger rejects any later change to
 a revoked device, and a device never moves to another organization or
-changes its serial.
+changes its serial. Because serials are unique per organization including
+revoked devices, a replacement logger is registered under a new serial.
 
 ## Calibration
 

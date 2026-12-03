@@ -30,6 +30,9 @@
 	<div class="account">
 		{#if data.user}
 			<span>{data.user.name}</span>
+			<form method="POST" action="/logout">
+				<button type="submit" class="link">Sign out</button>
+			</form>
 		{:else}
 			<a href="/login">Sign in</a>
 		{/if}

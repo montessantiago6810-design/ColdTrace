@@ -125,4 +125,5 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Role matrix](docs/security/role-matrix.md)
 - [Device identity and broker access](docs/security/device-identity.md)
+- [Threat model: identity and devices](docs/security/threat-model.md)
 - [ADR 0001: one Go module, several binaries](docs/adr/0001-one-go-module-several-binaries.md)

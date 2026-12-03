@@ -20,3 +20,9 @@ export function visibleNav(user: SessionUser | null): NavItem[] {
 		(item) => item.roles.length === 0 || (user !== null && item.roles.some((r) => user.roles.includes(r)))
 	);
 }
+
+/** Where to go after signing in: device admins without other roles land on Devices. */
+export function landingPage(user: SessionUser | null): string {
+	if (user && user.roles.length > 0 && user.roles.every((r) => r === 'device_admin')) return '/devices';
+	return '/';
+}

@@ -113,7 +113,8 @@ form label {
 	margin-bottom: 0.75rem;
 }
 
-form input {
+form input,
+form select {
 	display: block;
 	width: 100%;
 	max-width: 22rem;
@@ -135,4 +136,115 @@ button {
 
 [role='alert'] {
 	color: var(--ct-alert);
+}
+
+.account {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.account form {
+	margin: 0;
+}
+
+button.link {
+	padding: 0;
+	background: none;
+	color: var(--ct-brand);
+	text-decoration: underline;
+}
+
+button.danger {
+	background: var(--ct-alert);
+	padding: 0.25rem 0.75rem;
+}
+
+.org-picker {
+	display: flex;
+	align-items: flex-end;
+	gap: 0.5rem;
+	margin-bottom: 1rem;
+}
+
+.org-picker label {
+	margin: 0;
+}
+
+.field-error {
+	display: block;
+	color: var(--ct-alert);
+	font-size: 0.875rem;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.table-wrap {
+	overflow-x: auto;
+	margin-bottom: 1rem;
+	background: var(--ct-surface);
+	border: 1px solid var(--ct-border);
+	border-radius: 0.5rem;
+}
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+th,
+td {
+	text-align: left;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--ct-border);
+	vertical-align: middle;
+}
+
+tr.revoked {
+	color: var(--ct-muted);
+}
+
+tr td form {
+	margin: 0;
+}
+
+.chip {
+	display: inline-block;
+	margin-left: 0.25rem;
+	padding: 0 0.5rem;
+	border-radius: 1rem;
+	font-size: 0.8rem;
+	border: 1px solid currentColor;
+}
+
+.chip-ok {
+	color: var(--ct-ok);
+}
+
+.chip-due_soon {
+	color: #7a4b00;
+}
+
+.chip-overdue {
+	color: var(--ct-alert);
+}
+
+.credentials {
+	border-color: var(--ct-brand);
+}
+
+.credentials dd {
+	margin: 0 0 0.75rem;
+}
+
+.credentials .secret {
+	word-break: break-all;
+	user-select: all;
 }

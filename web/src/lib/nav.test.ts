@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { navItems, visibleNav } from './nav';
+import { landingPage, navItems, visibleNav } from './nav';
 import type { SessionUser } from './session';
 
 const user = (roles: SessionUser['roles']): SessionUser => ({
 	id: 'u1',
 	name: 'Test User',
-	orgSlug: 'nordic-pharma',
+	email: 'test@example.test',
+	memberships: [],
 	roles
 });
 
@@ -28,5 +29,14 @@ describe('visibleNav', () => {
 
 	it('keeps hrefs unique', () => {
 		expect(new Set(navItems.map((i) => i.href)).size).toBe(navItems.length);
+	});
+});
+
+describe('landingPage', () => {
+	it('sends device-only admins to Devices and everyone else to the overview', () => {
+		expect(landingPage(user(['device_admin']))).toBe('/devices');
+		expect(landingPage(user(['device_admin', 'auditor']))).toBe('/');
+		expect(landingPage(user([]))).toBe('/');
+		expect(landingPage(null)).toBe('/');
 	});
 });

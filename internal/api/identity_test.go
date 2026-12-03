@@ -35,13 +35,15 @@ type env struct {
 	auth   *authtest.Store
 	broker *devicetest.Broker
 	devs   *devicetest.Store
+	orgs   map[string]uuid.UUID
 }
+
+func (e *env) orgID(slug string) uuid.UUID { return e.orgs[slug] }
 
 func newEnv(t *testing.T, secure bool) *env {
 	t.Helper()
 	st := authtest.NewStore()
-	st.AddOrg("nordic", "Nordic")
-	st.AddOrg("fresh", "Fresh")
+	orgs := map[string]uuid.UUID{"nordic": st.AddOrg("nordic", "Nordic"), "fresh": st.AddOrg("fresh", "Fresh")}
 	st.AddUser("dana@nordic.test", "Dana", pw, map[string][]auth.Role{"nordic": {auth.RoleDispatcher}})
 	st.AddUser("ari@nordic.test", "Ari", pw, map[string][]auth.Role{"nordic": {auth.RoleAuditor}})
 	st.AddUser("devi@nordic.test", "Devi", pw, map[string][]auth.Role{"nordic": {auth.RoleDeviceAdmin}})
@@ -57,7 +59,7 @@ func newEnv(t *testing.T, secure bool) *env {
 		Devices:      devices.NewService(ds, br, nil, logger),
 		LoginLimiter: auth.NewLoginLimiter(3, time.Minute, nil),
 	})
-	return &env{h: h, auth: st, broker: br, devs: ds}
+	return &env{h: h, auth: st, broker: br, devs: ds, orgs: orgs}
 }
 
 // client is a signed-in caller: its cookie and CSRF token.

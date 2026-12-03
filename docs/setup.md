@@ -66,7 +66,13 @@ existing volume; `docker compose down -v` starts over.
 
 `cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`.
 
-Sign in and register a device with curl:
+Sign in on the dashboard at <http://127.0.0.1:5173/login> with one of these
+accounts. Device admins land on **Devices**, where they can register a device
+(its MQTT credentials are shown once) and revoke it; other roles see the list
+read-only. The dashboard keeps the API session in its own HttpOnly cookies
+and calls the API from the server, so the browser never holds the API tokens.
+
+Or sign in and register a device with curl:
 
 ```sh
 curl -c /tmp/ct.jar -H 'Content-Type: application/json' \
@@ -143,6 +149,7 @@ database URL and passwords are never written to logs or error messages.
 | Variable | Default | Notes |
 |---|---|---|
 | `COLDTRACE_API_URL` | `http://127.0.0.1:8080` | Base URL of the Go API, read on the server only |
+| `ORIGIN` | — | Production server only (`node build`): the public URL, e.g. `https://coldtrace.example`. SvelteKit uses it to refuse cross-site form posts |
 
 ### Tests
 
