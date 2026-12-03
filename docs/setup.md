@@ -19,17 +19,22 @@ ingestor, evaluator, worker and simulator are added in later milestones.
 ## Quick start
 
 ```sh
-cp .env.example .env      # then set POSTGRES_PASSWORD (and the same password in COLDTRACE_DATABASE_URL)
+cp .env.example .env      # then set the passwords (POSTGRES_PASSWORD, MQTT_ADMIN_PASSWORD, COLDTRACE_DEMO_PASSWORD)
 make dev
 ```
 
-`make dev` runs three steps:
+`make dev` runs four steps:
 
 1. `make infra`: `docker compose up -d --wait` starts TimescaleDB and
-   Mosquitto and waits for their health checks.
+   Mosquitto and waits for their health checks. On the first start the
+   one-shot `mosquitto-init` service creates the broker's dynamic security
+   file with the admin from `MQTT_ADMIN_USERNAME` / `MQTT_ADMIN_PASSWORD`.
 2. `make migrate`: applies the goose migrations embedded in
    `internal/store/migrations`.
-3. `make run`: starts the Go API on <http://127.0.0.1:8080> and the
+3. `make seed`: creates the fictional demo organizations and accounts
+   (below), all with the password in `COLDTRACE_DEMO_PASSWORD`. Running it
+   again resets their passwords and roles.
+4. `make run`: starts the Go API on <http://127.0.0.1:8080> and the
    dashboard on <http://127.0.0.1:5173>. Ctrl-C stops both; when either one
    exits, the other is stopped too.
 
@@ -42,9 +47,38 @@ curl http://127.0.0.1:8080/api/v1/health
 `make infra-down` stops the containers and keeps the data volumes;
 `docker compose down -v` also deletes them.
 
-All published ports are bound to `127.0.0.1`. The broker accepts anonymous
-clients, which is only acceptable because of that; per-device credentials
-replace it when the device registry lands.
+All published ports are bound to `127.0.0.1`. The broker refuses anonymous
+clients: every device gets its own username, password and publish-only ACL
+when it is registered (see [device identity](security/device-identity.md)).
+Changing `MQTT_ADMIN_PASSWORD` after the first start has no effect on an
+existing volume; `docker compose down -v` starts over.
+
+### Demo accounts
+
+| Email | Organization | Roles |
+|---|---|---|
+| `dana@nordic-pharma.example` | nordic-pharma | dispatcher |
+| `quinn@nordic-pharma.example` | nordic-pharma | quality_reviewer |
+| `sam@nordic-pharma.example` | nordic-pharma | site_manager |
+| `ari@nordic-pharma.example` | nordic-pharma | auditor |
+| `devi@nordic-pharma.example` | nordic-pharma | device_admin |
+| `felix@fresh-fleet.example` | fresh-fleet | device_admin, dispatcher |
+
+`cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`.
+
+Sign in and register a device with curl:
+
+```sh
+curl -c /tmp/ct.jar -H 'Content-Type: application/json' \
+  -d '{"email":"devi@nordic-pharma.example","password":"<COLDTRACE_DEMO_PASSWORD>"}' \
+  http://127.0.0.1:8080/api/v1/auth/login            # note csrfToken in the response
+curl -b /tmp/ct.jar -H 'X-CSRF-Token: <csrfToken>' -H 'Content-Type: application/json' \
+  -d '{"serial":"LOG-0001","kind":"sensor","displayName":"Reefer 7 probe","calibrationDueOn":"2027-06-30"}' \
+  http://127.0.0.1:8080/api/v1/orgs/nordic-pharma/devices
+```
+
+The response contains the device's MQTT username, client ID, password and
+topics. The password is shown only once.
 
 ## Make targets
 
@@ -52,13 +86,14 @@ Run `make help` for the full list.
 
 | Target | What it does |
 |---|---|
-| `make dev` | `infra` + `migrate` + `run` |
+| `make dev` | `infra` + `migrate` + `seed` + `run` |
 | `make infra` / `make infra-down` | Start / stop the Compose stack |
 | `make migrate` / `make migrate-status` | Apply migrations / show which are applied |
+| `make seed` | Create or reset the demo organizations and accounts |
 | `make api` / `make web` | Run only the API / only the dashboard |
 | `make check` | `vet`, `lint`, `test`, `sqlc-check`, `web-check`, `web-test` |
 | `make test-race` | Go unit tests with the race detector |
-| `make test-integration` | Store tests against TimescaleDB (see below) |
+| `make test-integration` | Store tests against TimescaleDB, broker ACL tests against Mosquitto (see below) |
 | `make sqlc` | Regenerate `internal/store/db` after editing `internal/store/queries` |
 | `make fmt` | gofmt + goimports |
 | `make web-build` | Production build of the dashboard |
@@ -80,6 +115,8 @@ unset.
 | `POSTGRES_DB` | `coldtrace` | |
 | `POSTGRES_PORT` | `5432` | Host port, bound to 127.0.0.1 |
 | `MQTT_PORT` | `1883` | Host port, bound to 127.0.0.1 |
+| `MQTT_ADMIN_USERNAME` | `coldtrace-admin` | Dynamic security admin created on the broker's first start |
+| `MQTT_ADMIN_PASSWORD` | none, required | Compose refuses to start without it |
 
 ### Go binaries (`internal/platform/config`)
 
@@ -90,10 +127,16 @@ unset.
 | `COLDTRACE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `COLDTRACE_LOG_FORMAT` | `json` | `json` or `text` |
 | `COLDTRACE_SHUTDOWN_TIMEOUT` | `10s` | Graceful shutdown limit, between 0s and 5m |
-| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate`; the API does not use the database yet |
+| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate` and `cmd/seed`; without it the API serves only the health check |
+| `COLDTRACE_SESSION_MAX_AGE` | `12h` | Absolute session lifetime, 15m–168h |
+| `COLDTRACE_SESSION_IDLE_TIMEOUT` | `2h` | Session ends after this long without a request; at least 5m and not above the max age |
+| `COLDTRACE_COOKIE_SECURE` | `false` for `local`/`test`, else `true` | Secure, `__Host-` prefixed session cookie. Cannot be `false` in staging or production |
+| `COLDTRACE_MQTT_URL` | none | Broker for device provisioning (`tcp://`, `ssl://` or `mqtts://`; production needs TLS). Without it, or if the broker is unreachable at start-up, device registration and revocation answer 503 |
+| `COLDTRACE_MQTT_ADMIN_USERNAME` / `COLDTRACE_MQTT_ADMIN_PASSWORD` | none | Dynamic security admin; required with `COLDTRACE_MQTT_URL` |
+| `COLDTRACE_DEMO_PASSWORD` | none | `cmd/seed` only: password for every demo account, 12+ characters |
 
 Invalid values stop the binary at start-up with one line per problem. The
-database URL is never written to logs or error messages.
+database URL and passwords are never written to logs or error messages.
 
 ### Dashboard (`web/src/env.ts`)
 
@@ -106,6 +149,7 @@ database URL is never written to logs or error messages.
 | Variable | Notes |
 |---|---|
 | `COLDTRACE_TEST_DATABASE_URL` | When set, `make test-integration` uses this empty, disposable database instead of starting a TimescaleDB container. The tests roll its schema back to version 0 and migrate it up again. |
+| `COLDTRACE_TEST_MQTT_URL`, `COLDTRACE_TEST_MQTT_ADMIN_USERNAME`, `COLDTRACE_TEST_MQTT_ADMIN_PASSWORD` | Mosquitto 2 with the dynamic security plugin for `internal/broker`'s ACL test. Without them the test is skipped. With the Compose stack running, use the `COLDTRACE_MQTT_*` values from `.env`. |
 
 ## Integration tests
 
@@ -114,6 +158,12 @@ tag. By default it starts `timescale/timescaledb:2.32.1-pg17` (the same image
 as `compose.yaml`) with testcontainers-go, so Docker must be running. Without
 Docker, point `COLDTRACE_TEST_DATABASE_URL` at a throwaway PostgreSQL 17
 database; migrations enable TimescaleDB only when the extension is available.
+
+`internal/broker/broker_integration_test.go` (same tag) provisions two
+devices on a real Mosquitto broker and checks that a device can publish
+only to its own topics, cannot subscribe, cannot connect with another
+client ID or a wrong password, and is disconnected and locked out once
+removed. It is skipped unless `COLDTRACE_TEST_MQTT_URL` is set.
 
 ## Continuous integration
 
@@ -124,7 +174,7 @@ database; migrations enable TimescaleDB only when the extension is available.
 | Go | `go mod verify`, `go mod tidy -diff`, `go vet` (with and without the `integration` tag), golangci-lint, `go test -race`, integration tests on TimescaleDB via testcontainers |
 | sqlc generated code | `sqlc diff`, so generated code always matches the queries |
 | SvelteKit | `npm ci`, svelte-check (warnings fail), Vitest, production build |
-| Compose stack and migrations | `make infra`, migrate up → down to 0 → up, then `GET /api/v1/health` on the built API |
+| Compose stack and migrations | `make infra`, migrate up → down to 0 → up, `make seed` twice, device ACL test on the Compose broker, then health check, demo sign-in and a device registration on the built API |
 
 ## Architecture (current state)
 
@@ -139,9 +189,12 @@ flowchart LR
         DB[(PostgreSQL 17 + TimescaleDB<br/>127.0.0.1:5432)]
         MQ[Mosquitto<br/>127.0.0.1:1883]
     end
+    DEV[Simulated device]
     WEB -- server-side fetch /api/v1/health --> API
     MIG -- goose migrations --> DB
-    API -. database access lands with orgs and devices .-> DB
+    API -- users, sessions, memberships, devices --> DB
+    API -- dynamic security commands<br/>(per-device client + role) --> MQ
+    DEV -- publish own topics only --> MQ
     MQ -. read by the ingestor in a later milestone .-> DB
 ```
 

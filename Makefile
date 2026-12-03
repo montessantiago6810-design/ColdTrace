@@ -23,7 +23,7 @@ help: ## List the available targets
 ## ---- Local stack ---------------------------------------------------------
 
 .PHONY: dev
-dev: infra migrate run ## Start Compose, migrate, then run the API and dashboard
+dev: infra migrate seed run ## Start Compose, migrate, seed demo accounts, then run the API and dashboard
 
 .env:
 	@echo "No .env found: copy .env.example to .env and set POSTGRES_PASSWORD." >&2
@@ -40,6 +40,10 @@ infra-down: ## Stop the Compose stack (data volumes are kept)
 .PHONY: migrate
 migrate: ## Apply pending database migrations
 	@$(LOAD_ENV) $(GO) run ./cmd/migrate up
+
+.PHONY: seed
+seed: ## Load the fictional demo organizations and accounts (COLDTRACE_DEMO_PASSWORD)
+	@$(LOAD_ENV) $(GO) run ./cmd/seed
 
 .PHONY: migrate-status
 migrate-status: ## Show which migrations are applied
@@ -89,8 +93,8 @@ test-race: ## Go unit tests with the race detector (needs cgo)
 	CGO_ENABLED=1 $(GO) test -race ./...
 
 .PHONY: test-integration
-test-integration: ## Store tests on TimescaleDB (Docker, or COLDTRACE_TEST_DATABASE_URL)
-	$(GO) test -tags integration -count=1 ./internal/store/...
+test-integration: ## Store tests on TimescaleDB (Docker, or COLDTRACE_TEST_DATABASE_URL); broker tests need COLDTRACE_TEST_MQTT_URL
+	$(GO) test -tags integration -count=1 ./internal/store/... ./internal/broker/...
 
 .PHONY: sqlc
 sqlc: ## Regenerate internal/store/db from the SQL queries

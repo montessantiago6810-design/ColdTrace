@@ -111,16 +111,18 @@ coldtrace/
 Requires Go 1.26, Node.js 22.17+, Docker with Compose and GNU Make.
 
 ```sh
-cp .env.example .env   # set POSTGRES_PASSWORD
-make dev               # Compose stack, migrations, API on :8080, dashboard on :5173
+cp .env.example .env   # set POSTGRES_PASSWORD, MQTT_ADMIN_PASSWORD and COLDTRACE_DEMO_PASSWORD
+make dev               # Compose stack, migrations, demo accounts, API on :8080, dashboard on :5173
 make check             # vet, lint, tests, sqlc diff, svelte-check, Vitest
 ```
 
-See [docs/setup.md](docs/setup.md) for every target, the environment variables and CI.
+See [docs/setup.md](docs/setup.md) for every target, the environment variables, the demo accounts and CI.
 
 ## Documentation
 
 - [Local setup, environment variables and CI](docs/setup.md)
 - [Charter, personas and glossary](docs/charter.md)
 - [Rule catalog (draft)](docs/rules/catalog.md)
+- [Role matrix](docs/security/role-matrix.md)
+- [Device identity and broker access](docs/security/device-identity.md)
 - [ADR 0001: one Go module, several binaries](docs/adr/0001-one-go-module-several-binaries.md)

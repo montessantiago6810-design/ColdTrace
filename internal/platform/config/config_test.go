@@ -44,6 +44,10 @@ func TestLoadOverrides(t *testing.T) {
 		LogLevel:        slog.LevelDebug,
 		LogFormat:       "text",
 		ShutdownTimeout: 30 * time.Second,
+
+		SessionMaxAge:      12 * time.Hour,
+		SessionIdleTimeout: 2 * time.Hour,
+		CookieSecure:       true, // staging
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -116,5 +120,84 @@ func TestLoadRejectsInvalidDatabaseURLWithoutEchoingIt(t *testing.T) {
 		if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("error leaks the value: %v", err)
 		}
+	}
+}
+
+func TestLoadSessionSettings(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"COLDTRACE_SESSION_MAX_AGE":      "8h",
+		"COLDTRACE_SESSION_IDLE_TIMEOUT": "30m",
+		"COLDTRACE_COOKIE_SECURE":        "true",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.SessionMaxAge != 8*time.Hour || cfg.SessionIdleTimeout != 30*time.Minute || !cfg.CookieSecure {
+		t.Fatalf("got %+v", cfg)
+	}
+}
+
+func TestLoadCookieSecureDefaultsByEnv(t *testing.T) {
+	for name, want := range map[string]bool{"local": false, "test": false, "staging": true, "production": true} {
+		cfg, err := Load(env(map[string]string{"COLDTRACE_ENV": name}))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if cfg.CookieSecure != want {
+			t.Errorf("%s: CookieSecure = %v, want %v", name, cfg.CookieSecure, want)
+		}
+	}
+}
+
+func TestLoadMQTT(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"COLDTRACE_MQTT_URL":            "tcp://127.0.0.1:1883",
+		"COLDTRACE_MQTT_ADMIN_USERNAME": "coldtrace-admin",
+		"COLDTRACE_MQTT_ADMIN_PASSWORD": "s3cret value",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.MQTTURL != "tcp://127.0.0.1:1883" || cfg.MQTTAdminUsername != "coldtrace-admin" || cfg.MQTTAdminPassword != "s3cret value" {
+		t.Fatalf("got %+v", cfg)
+	}
+}
+
+func TestLoadRejectsBadSessionAndMQTTSettings(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"COLDTRACE_ENV":                  "production",
+		"COLDTRACE_SESSION_MAX_AGE":      "1m",
+		"COLDTRACE_SESSION_IDLE_TIMEOUT": "soon",
+		"COLDTRACE_COOKIE_SECURE":        "false",
+		"COLDTRACE_MQTT_URL":             "tcp://broker:1883",
+	}))
+	if err == nil {
+		t.Fatal("Load accepted invalid settings")
+	}
+	for _, want := range []string{
+		"COLDTRACE_SESSION_MAX_AGE", "COLDTRACE_SESSION_IDLE_TIMEOUT", "COLDTRACE_COOKIE_SECURE: cannot be false in production",
+		"production needs TLS", "COLDTRACE_MQTT_ADMIN_USERNAME: required", "COLDTRACE_MQTT_ADMIN_PASSWORD: required",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
+func TestLoadMQTTNeverEchoesCredentials(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"COLDTRACE_MQTT_URL":            "tcp://admin:hunter2-secret@broker:1883",
+		"COLDTRACE_MQTT_ADMIN_USERNAME": "admin",
+		"COLDTRACE_MQTT_ADMIN_PASSWORD": "x",
+	}))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("err = %v; want an error without the password", err)
+	}
+}
+
+func TestLoadIdleLongerThanMaxAge(t *testing.T) {
+	_, err := Load(env(map[string]string{"COLDTRACE_SESSION_MAX_AGE": "1h", "COLDTRACE_SESSION_IDLE_TIMEOUT": "2h"}))
+	if err == nil || !strings.Contains(err.Error(), "must not exceed") {
+		t.Fatalf("err = %v", err)
 	}
 }

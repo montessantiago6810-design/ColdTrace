@@ -6,12 +6,33 @@ package db
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 type Querier interface {
+	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
+	CreateSession(ctx context.Context, arg CreateSessionParams) error
+	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	GetDevice(ctx context.Context, arg GetDeviceParams) (Device, error)
+	// A session is live when it is not revoked, not past its absolute expiry,
+	// used within the idle window, and its user is not disabled.
+	GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error)
+	GetMembershipBySlug(ctx context.Context, arg GetMembershipBySlugParams) (GetMembershipBySlugRow, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
+	GetUserByEmail(ctx context.Context, email string) (User, error)
+	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
+	ListMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]ListMembershipsForUserRow, error)
+	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
 	ListOrganizations(ctx context.Context, maxRows int32) ([]Organization, error)
+	LockDevice(ctx context.Context, arg LockDeviceParams) (Device, error)
+	RevokeDevice(ctx context.Context, arg RevokeDeviceParams) (Device, error)
+	RevokeSession(ctx context.Context, arg RevokeSessionParams) error
+	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
+	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
+	TouchSession(ctx context.Context, arg TouchSessionParams) error
+	UpsertMembership(ctx context.Context, arg UpsertMembershipParams) (Membership, error)
 }
 
 var _ Querier = (*Queries)(nil)

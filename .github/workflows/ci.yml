@@ -90,17 +90,33 @@ jobs:
           go run ./cmd/migrate down-to 0
           go run ./cmd/migrate up
           go run ./cmd/migrate status
-      - name: API health check
+      - name: Seed demo accounts twice
+        run: |
+          make seed
+          make seed
+      - name: Device ACLs on the Compose broker
+        run: |
+          set -a; . ./.env; set +a
+          COLDTRACE_TEST_MQTT_URL="$COLDTRACE_MQTT_URL" \
+          COLDTRACE_TEST_MQTT_ADMIN_USERNAME="$COLDTRACE_MQTT_ADMIN_USERNAME" \
+          COLDTRACE_TEST_MQTT_ADMIN_PASSWORD="$COLDTRACE_MQTT_ADMIN_PASSWORD" \
+            go test -tags integration -count=1 -run TestDeviceACLsOnMosquitto -v ./internal/broker/
+      - name: API health, sign-in and device registration
         run: |
           set -a; . ./.env; set +a
           go build -o /tmp/coldtrace-api ./cmd/api
           /tmp/coldtrace-api &
           for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8080/api/v1/health && exit 0
+            curl -fsS http://127.0.0.1:8080/api/v1/health && break
             sleep 1
           done
-          echo "API did not become healthy" >&2
-          exit 1
+          login=$(curl -fsS -c /tmp/jar -H 'Content-Type: application/json' \
+            -d "{\"email\":\"devi@nordic-pharma.example\",\"password\":\"$COLDTRACE_DEMO_PASSWORD\"}" \
+            http://127.0.0.1:8080/api/v1/auth/login)
+          csrf=$(echo "$login" | jq -r .csrfToken)
+          curl -fsS -b /tmp/jar -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+            -d '{"serial":"CI-0001","kind":"sensor","displayName":"CI probe","calibrationDueOn":"2030-01-01"}' \
+            http://127.0.0.1:8080/api/v1/orgs/nordic-pharma/devices | jq -e '.device.status == "active"' 
       - name: Compose logs
         if: failure()
         run: docker compose logs

@@ -13,8 +13,12 @@ import (
 	"time"
 
 	"github.com/montessantiago6810-design/coldtrace/internal/api"
+	"github.com/montessantiago6810-design/coldtrace/internal/auth"
+	"github.com/montessantiago6810-design/coldtrace/internal/broker"
+	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/config"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/logging"
+	"github.com/montessantiago6810-design/coldtrace/internal/store"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v0.1.0".
@@ -39,9 +43,31 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	opts := api.Options{Logger: logger, Version: version}
+	if cfg.DatabaseURL == "" {
+		logger.Warn("COLDTRACE_DATABASE_URL not set: serving the health check only")
+	} else {
+		pool, err := store.OpenPool(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+
+		prov, closeBroker := connectBroker(ctx, cfg, logger)
+		defer closeBroker()
+
+		authStore := store.NewAuthStore(pool)
+		opts.Auth = auth.NewService(authStore, auth.Policy{
+			MaxAge: cfg.SessionMaxAge, IdleTimeout: cfg.SessionIdleTimeout, TouchInterval: time.Minute,
+		}, auth.DefaultPasswordParams, nil)
+		opts.Cookie = auth.CookieConfig{Secure: cfg.CookieSecure}
+		opts.Members = authStore
+		opts.Devices = devices.NewService(store.NewDeviceStore(pool), prov, nil, logger)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           api.NewHandler(api.Options{Logger: logger, Version: version}),
+		Handler:           api.NewHandler(opts),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -77,4 +103,27 @@ func run() error {
 	}
 	logger.Info("stopped")
 	return nil
+}
+
+// connectBroker returns the device credential provisioner. Without a
+// configured or reachable broker, registration and revocation answer 503
+// instead of leaving the registry and the broker out of step.
+func connectBroker(ctx context.Context, cfg config.Config, logger *slog.Logger) (broker.Provisioner, func()) {
+	if cfg.MQTTURL == "" {
+		logger.Warn("COLDTRACE_MQTT_URL not set: device registration is disabled")
+		return broker.Disabled{}, func() {}
+	}
+	t, err := broker.DialMQTT(broker.MQTTConfig{
+		URL: cfg.MQTTURL, Username: cfg.MQTTAdminUsername, Password: cfg.MQTTAdminPassword,
+	})
+	if err != nil {
+		logger.Error("connect to MQTT broker: device registration is disabled", slog.Any("error", err))
+		return broker.Disabled{}, func() {}
+	}
+	ds := broker.NewDynSec(t)
+	if err := ds.EnsureBaseline(ctx); err != nil {
+		logger.Error("apply broker default-deny ACLs", slog.Any("error", err))
+	}
+	logger.Info("connected to MQTT broker", slog.String("url", cfg.MQTTURL))
+	return ds, t.Close
 }
