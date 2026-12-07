@@ -11,6 +11,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/httpx"
+	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
 )
 
 // Options configures the API handler.
@@ -24,6 +25,8 @@ type Options struct {
 	Cookie  auth.CookieConfig
 	Members MemberLister
 	Devices *devices.Service
+	// Shipments enables the product profile and shipment routes.
+	Shipments *shipments.Service
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
 
@@ -101,5 +104,21 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/devices", org(auth.PermDevicesWrite, dh.register))
 		mux.Handle("GET /api/v1/orgs/{org}/devices/{id}", org(auth.PermDevicesRead, dh.get))
 		mux.Handle("POST /api/v1/orgs/{org}/devices/{id}/revoke", org(auth.PermDevicesWrite, dh.revoke))
+	}
+
+	if opts.Shipments != nil {
+		sh := &shipmentHandlers{svc: opts.Shipments, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/profiles", org(auth.PermProfilesRead, sh.listProfiles))
+		mux.Handle("POST /api/v1/orgs/{org}/profiles", org(auth.PermProfilesWrite, sh.createProfile))
+		mux.Handle("GET /api/v1/orgs/{org}/profiles/{id}", org(auth.PermProfilesRead, sh.getProfile))
+		mux.Handle("POST /api/v1/orgs/{org}/profiles/{id}/versions", org(auth.PermProfilesWrite, sh.addProfileVersion))
+
+		mux.Handle("GET /api/v1/orgs/{org}/shipments", org(auth.PermShipmentsRead, sh.listShipments))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments", org(auth.PermShipmentsWrite, sh.createShipment))
+		mux.Handle("GET /api/v1/orgs/{org}/shipments/{id}", org(auth.PermShipmentsRead, sh.getShipment))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/start", org(auth.PermShipmentsWrite, sh.transition(shipments.ActionStart)))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/deliver", org(auth.PermShipmentsWrite, sh.transition(shipments.ActionDeliver)))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/cancel", org(auth.PermShipmentsWrite, sh.transition(shipments.ActionCancel)))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/close", org(auth.PermShipmentsClose, sh.transition(shipments.ActionClose)))
 	}
 }

@@ -32,10 +32,21 @@ const (
 	PermMembersRead  Permission = "members:read"
 	PermDevicesRead  Permission = "devices:read"
 	PermDevicesWrite Permission = "devices:write"
+	// Product profiles: quality reviewers own the limits.
+	PermProfilesRead  Permission = "profiles:read"
+	PermProfilesWrite Permission = "profiles:write"
+	// Shipments: dispatchers plan, start, deliver and cancel; quality
+	// reviewers close delivered shipments.
+	PermShipmentsRead  Permission = "shipments:read"
+	PermShipmentsWrite Permission = "shipments:write"
+	PermShipmentsClose Permission = "shipments:close"
 )
 
 // Permissions lists every permission in a stable order.
-var Permissions = []Permission{PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite}
+var Permissions = []Permission{
+	PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite,
+	PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsWrite, PermShipmentsClose,
+}
 
 // matrix maps each permission to the roles that hold it. Anything not
 // listed is denied.
@@ -44,6 +55,12 @@ var matrix = map[Permission][]Role{
 	PermMembersRead:  {RoleSiteManager, RoleAuditor, RoleDeviceAdmin},
 	PermDevicesRead:  {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor, RoleDeviceAdmin},
 	PermDevicesWrite: {RoleDeviceAdmin},
+
+	PermProfilesRead:   {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor},
+	PermProfilesWrite:  {RoleQualityReviewer},
+	PermShipmentsRead:  {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor},
+	PermShipmentsWrite: {RoleDispatcher},
+	PermShipmentsClose: {RoleQualityReviewer},
 }
 
 // Allows reports whether any of roles grants perm.

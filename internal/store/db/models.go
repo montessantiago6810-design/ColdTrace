@@ -43,6 +43,35 @@ type Organization struct {
 	CreatedAt time.Time
 }
 
+type ProductProfile struct {
+	ID            uuid.UUID
+	OrgID         uuid.UUID
+	Code          string
+	Name          string
+	LatestVersion int32
+	CreatedAt     time.Time
+	CreatedBy     uuid.UUID
+	UpdatedAt     time.Time
+}
+
+// Append-only profile limits. Shipments pin (profile_id, version).
+type ProductProfileVersion struct {
+	ProfileID        uuid.UUID
+	Version          int32
+	OrgID            uuid.UUID
+	MinCMilli        int32
+	MaxCMilli        int32
+	MaxExcursionMin  int32
+	MaxCumulativeMin int32
+	// Mean kinetic temperature limit; NULL disables the MKT rule.
+	MktLimitCMilli pgtype.Int4
+	// ΔH for MKT; 83,144 J/mol gives ΔH/R ≈ 10,000 K.
+	ActivationEnergyJPerMol int32
+	ChangeNote              string
+	CreatedAt               time.Time
+	CreatedBy               uuid.UUID
+}
+
 // Append-only sensor readings; duplicates are dropped on insert (internal/store/readings.go).
 type Reading struct {
 	OrgID    uuid.UUID
@@ -66,6 +95,51 @@ type Session struct {
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
+}
+
+type Shipment struct {
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	Reference string
+	ProfileID uuid.UUID
+	// Profile snapshot pinned at creation; fixed once the shipment leaves planned.
+	ProfileVersion int32
+	Status         string
+	PlannedStart   time.Time
+	PlannedEnd     time.Time
+	ActualStart    *time.Time
+	ActualEnd      *time.Time
+	ClosedAt       *time.Time
+	CanceledAt     *time.Time
+	CancelReason   pgtype.Text
+	// Optimistic concurrency: +1 on every change.
+	Version   int32
+	CreatedAt time.Time
+	CreatedBy uuid.UUID
+	UpdatedAt time.Time
+}
+
+type ShipmentEvent struct {
+	ShipmentID uuid.UUID
+	Version    int32
+	OrgID      uuid.UUID
+	Action     string
+	FromStatus pgtype.Text
+	ToStatus   string
+	Reason     pgtype.Text
+	At         time.Time
+	Actor      uuid.UUID
+}
+
+type ShipmentLeg struct {
+	ShipmentID       uuid.UUID
+	Seq              int16
+	OrgID            uuid.UUID
+	Origin           string
+	Destination      string
+	Mode             string
+	PlannedDeparture time.Time
+	PlannedArrival   time.Time
 }
 
 type User struct {

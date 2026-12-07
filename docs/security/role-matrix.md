@@ -12,6 +12,11 @@ matrix fails that test until both are updated.
 | `members:read` — list members and their roles | — | — | ✅ | ✅ | ✅ |
 | `devices:read` — list devices, calibration state | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `devices:write` — register and revoke devices | — | — | — | — | ✅ |
+| `profiles:read` — product profiles and their versions | ✅ | ✅ | ✅ | ✅ | — |
+| `profiles:write` — create profiles, add limit versions | — | ✅ | — | — | — |
+| `shipments:read` — shipments, legs, pinned profile, history | ✅ | ✅ | ✅ | ✅ | — |
+| `shipments:write` — create, start, deliver and cancel shipments | ✅ | — | — | — | — |
+| `shipments:close` — close delivered shipments | — | ✅ | — | — | — |
 
 ## Routes
 
@@ -25,6 +30,15 @@ matrix fails that test until both are updated.
 | `GET /api/v1/orgs/{org}/devices/{id}` | session + membership + `devices:read` |
 | `POST /api/v1/orgs/{org}/devices` | session + CSRF + membership + `devices:write` |
 | `POST /api/v1/orgs/{org}/devices/{id}/revoke` | session + CSRF + membership + `devices:write` |
+| `GET /api/v1/orgs/{org}/profiles` | session + membership + `profiles:read` |
+| `GET /api/v1/orgs/{org}/profiles/{id}` | session + membership + `profiles:read` |
+| `POST /api/v1/orgs/{org}/profiles` | session + CSRF + membership + `profiles:write` |
+| `POST /api/v1/orgs/{org}/profiles/{id}/versions` | session + CSRF + membership + `profiles:write` |
+| `GET /api/v1/orgs/{org}/shipments?status=&limit=&cursor=` | session + membership + `shipments:read` |
+| `GET /api/v1/orgs/{org}/shipments/{id}` | session + membership + `shipments:read` |
+| `POST /api/v1/orgs/{org}/shipments` | session + CSRF + membership + `shipments:write` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/start` · `/deliver` · `/cancel` | session + CSRF + membership + `shipments:write` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/close` | session + CSRF + membership + `shipments:close` |
 
 ## Answers
 
@@ -34,8 +48,24 @@ matrix fails that test until both are updated.
 | State-changing request without the session's `X-CSRF-Token` | 403 | `csrf_failed` |
 | Not a member of `{org}`, or `{org}` does not exist | 404 | `not_found` |
 | Member without the permission | 403 | `forbidden` |
-| Device of another organization, or a malformed device ID | 404 | `not_found` |
+| Device, profile or shipment of another organization, or a malformed ID | 404 | `not_found` |
+| Shipment on a profile of another organization | 422 | `validation_failed` (`profileId`) |
+| Lifecycle action from a status that does not allow it (skipped step, final status) | 409 | `invalid_transition` + `current` |
+| `version` / `baseVersion` older than the stored one (another tab changed it) | 409 | `stale_version` + `current` |
 
 Non-members and unknown organizations get the same answer, so organization
-slugs cannot be probed. Device lookups always filter by the organization in
-the path, so a device ID from another organization is simply not found.
+slugs cannot be probed. Device, profile and shipment lookups always filter by
+the organization in the path, so an ID from another organization is simply
+not found. In the database, versions, shipments, legs and events reference
+their parents together with `org_id`, so a row can never point across
+organizations.
+
+## Shipment lifecycle
+
+`planned → in_transit → delivered → closed`, or `planned → canceled` (a
+reason is required). `closed` and `canceled` are final. Every action sends
+the shipment `version` the caller saw; the change and its entry in the
+append-only `shipment_events` log are written in one transaction. The same
+moves are enforced by the `shipments_guard` trigger, so no client can skip a
+step. A shipment pins the profile version that was current when it was
+created; new profile versions apply to new shipments only.
