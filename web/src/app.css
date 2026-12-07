@@ -248,3 +248,53 @@ tr td form {
 	word-break: break-all;
 	user-select: all;
 }
+
+.chip-status-planned,
+.chip-status-closed,
+.chip-status-canceled {
+	color: var(--ct-muted);
+}
+
+.chip-status-in_transit {
+	color: var(--ct-brand);
+}
+
+.chip-status-delivered {
+	color: var(--ct-ok);
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 0.25rem 1rem;
+	margin: 0;
+}
+
+.facts dd {
+	margin: 0;
+}
+
+.segmented {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+}
+
+.segmented a {
+	padding: 0.25rem 0.75rem;
+	border: 1px solid var(--ct-border);
+	border-radius: 1rem;
+	text-decoration: none;
+}
+
+.segmented a[aria-current='true'] {
+	background: var(--ct-brand);
+	border-color: var(--ct-brand);
+	color: #fff;
+}
+
+.pager {
+	display: flex;
+	gap: 1rem;
+}

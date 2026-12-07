@@ -4,7 +4,19 @@ export const roles = ['dispatcher', 'quality_reviewer', 'site_manager', 'auditor
 export type Role = (typeof roles)[number];
 
 /** Permissions the API reports per membership (internal/auth.Permission). */
-export type Permission = 'org:read' | 'members:read' | 'devices:read' | 'devices:write';
+export const permissions = [
+	'org:read',
+	'members:read',
+	'devices:read',
+	'devices:write',
+	'profiles:read',
+	'profiles:write',
+	'shipments:read',
+	'shipments:write',
+	'shipments:close'
+] as const;
+
+export type Permission = (typeof permissions)[number];
 
 export interface OrgMembership {
 	orgId: string;
@@ -25,8 +37,7 @@ export interface SessionUser {
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isRole = (v: unknown): v is Role => (roles as readonly unknown[]).includes(v);
-const permissionList: readonly Permission[] = ['org:read', 'members:read', 'devices:read', 'devices:write'];
-const isPermission = (v: unknown): v is Permission => (permissionList as readonly unknown[]).includes(v);
+const isPermission = (v: unknown): v is Permission => (permissions as readonly unknown[]).includes(v);
 
 /**
  * Turns the body of GET /api/v1/auth/session into a SessionUser, or null

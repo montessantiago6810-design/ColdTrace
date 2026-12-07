@@ -12,11 +12,17 @@ import (
 
 type Querier interface {
 	ActiveDeviceIDs(ctx context.Context, arg ActiveDeviceIDsParams) ([]uuid.UUID, error)
+	BumpProfileVersion(ctx context.Context, arg BumpProfileVersionParams) (ProductProfile, error)
+	CancelShipment(ctx context.Context, arg CancelShipmentParams) (Shipment, error)
+	CloseShipment(ctx context.Context, arg CloseShipmentParams) (Shipment, error)
 	CountDeviceReadings(ctx context.Context, arg CountDeviceReadingsParams) (int64, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
+	CreateProductProfile(ctx context.Context, arg CreateProductProfileParams) (ProductProfile, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
+	CreateShipment(ctx context.Context, arg CreateShipmentParams) (Shipment, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeliverShipment(ctx context.Context, arg DeliverShipmentParams) (Shipment, error)
 	GetDevice(ctx context.Context, arg GetDeviceParams) (Device, error)
 	// Backfill signature check: the device in any organization. The caller
 	// answers every failure the same way, so the org is not part of the key.
@@ -26,18 +32,36 @@ type Querier interface {
 	GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error)
 	GetMembershipBySlug(ctx context.Context, arg GetMembershipBySlugParams) (GetMembershipBySlugRow, error)
 	GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
+	GetProductProfile(ctx context.Context, arg GetProductProfileParams) (ProductProfile, error)
+	GetProfileVersion(ctx context.Context, arg GetProfileVersionParams) (ProductProfileVersion, error)
+	GetShipment(ctx context.Context, arg GetShipmentParams) (Shipment, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+	InsertProfileVersion(ctx context.Context, arg InsertProfileVersionParams) (ProductProfileVersion, error)
+	InsertShipmentEvent(ctx context.Context, arg InsertShipmentEventParams) error
+	InsertShipmentLeg(ctx context.Context, arg InsertShipmentLegParams) error
 	// Readings of one device in [from, to), oldest first. Org-scoped.
 	ListDeviceReadings(ctx context.Context, arg ListDeviceReadingsParams) ([]Reading, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
 	ListMembershipsForUser(ctx context.Context, userID uuid.UUID) ([]ListMembershipsForUserRow, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
 	ListOrganizations(ctx context.Context, maxRows int32) ([]Organization, error)
+	ListProductProfiles(ctx context.Context, arg ListProductProfilesParams) ([]ListProductProfilesRow, error)
+	ListProfileVersions(ctx context.Context, arg ListProfileVersionsParams) ([]ProductProfileVersion, error)
+	ListShipmentEvents(ctx context.Context, arg ListShipmentEventsParams) ([]ShipmentEvent, error)
+	ListShipmentLegs(ctx context.Context, arg ListShipmentLegsParams) ([]ShipmentLeg, error)
+	// Newest first; the keyset cursor is (created_at, id) of the last row.
+	ListShipments(ctx context.Context, arg ListShipmentsParams) ([]Shipment, error)
 	LockDevice(ctx context.Context, arg LockDeviceParams) (Device, error)
+	LockProductProfile(ctx context.Context, arg LockProductProfileParams) (ProductProfile, error)
+	LockShipment(ctx context.Context, arg LockShipmentParams) (Shipment, error)
 	RevokeDevice(ctx context.Context, arg RevokeDeviceParams) (Device, error)
 	RevokeSession(ctx context.Context, arg RevokeSessionParams) error
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
 	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
+	// Taken while creating a shipment so a concurrent new version waits and
+	// the pinned version is the latest one at commit.
+	ShareLockProductProfile(ctx context.Context, arg ShareLockProductProfileParams) (ProductProfile, error)
+	StartShipment(ctx context.Context, arg StartShipmentParams) (Shipment, error)
 	TouchSession(ctx context.Context, arg TouchSessionParams) error
 	UpsertMembership(ctx context.Context, arg UpsertMembershipParams) (Membership, error)
 }

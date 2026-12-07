@@ -18,6 +18,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/config"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/logging"
+	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
 	"github.com/montessantiago6810-design/coldtrace/internal/store"
 )
 
@@ -63,6 +64,7 @@ func run() error {
 		opts.Cookie = auth.CookieConfig{Secure: cfg.CookieSecure}
 		opts.Members = authStore
 		opts.Devices = devices.NewService(store.NewDeviceStore(pool), prov, nil, logger)
+		opts.Shipments = shipments.NewService(store.NewShipmentStore(pool), nil)
 		opts.Backfill = store.NewBackfillStore(pool)
 	}
 

@@ -9,10 +9,10 @@ import (
 // the matrix has to change this table (and docs/security/role-matrix.md).
 func TestRoleMatrix(t *testing.T) {
 	want := map[Role][]Permission{
-		RoleDispatcher:      {PermOrgRead, PermDevicesRead},
-		RoleQualityReviewer: {PermOrgRead, PermDevicesRead},
-		RoleSiteManager:     {PermOrgRead, PermMembersRead, PermDevicesRead},
-		RoleAuditor:         {PermOrgRead, PermMembersRead, PermDevicesRead},
+		RoleDispatcher:      {PermOrgRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermShipmentsWrite},
+		RoleQualityReviewer: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsClose},
+		RoleSiteManager:     {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead},
+		RoleAuditor:         {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead},
 		RoleDeviceAdmin:     {PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite},
 	}
 	for _, r := range Roles {
@@ -35,7 +35,7 @@ func TestRoleMatrix(t *testing.T) {
 
 func TestPermissionsFor(t *testing.T) {
 	got := PermissionsFor([]Role{RoleAuditor})
-	if !slices.Equal(got, []Permission{PermOrgRead, PermMembersRead, PermDevicesRead}) {
+	if !slices.Equal(got, []Permission{PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead}) {
 		t.Fatalf("got %v", got)
 	}
 }

@@ -19,6 +19,8 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/auth/authtest"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices/devicetest"
+	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
+	"github.com/montessantiago6810-design/coldtrace/internal/shipments/shipmentstest"
 	"github.com/montessantiago6810-design/coldtrace/internal/store"
 )
 
@@ -35,6 +37,7 @@ type env struct {
 	auth   *authtest.Store
 	broker *devicetest.Broker
 	devs   *devicetest.Store
+	ships  *shipmentstest.Store
 	orgs   map[string]uuid.UUID
 }
 
@@ -48,18 +51,21 @@ func newEnv(t *testing.T, secure bool) *env {
 	st.AddUser("ari@nordic.test", "Ari", pw, map[string][]auth.Role{"nordic": {auth.RoleAuditor}})
 	st.AddUser("devi@nordic.test", "Devi", pw, map[string][]auth.Role{"nordic": {auth.RoleDeviceAdmin}})
 	st.AddUser("felix@fresh.test", "Felix", pw, map[string][]auth.Role{"fresh": {auth.RoleDeviceAdmin}})
+	st.AddUser("quinn@nordic.test", "Quinn", pw, map[string][]auth.Role{"nordic": {auth.RoleQualityReviewer}})
+	st.AddUser("fran@fresh.test", "Fran", pw, map[string][]auth.Role{"fresh": {auth.RoleDispatcher, auth.RoleQualityReviewer}})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	br, ds := devicetest.NewBroker(), devicetest.NewStore()
+	br, ds, ss := devicetest.NewBroker(), devicetest.NewStore(), shipmentstest.NewStore()
 	h := NewHandler(Options{
 		Logger:       logger,
 		Auth:         auth.NewService(st, auth.DefaultPolicy, authtest.FastParams, nil),
 		Cookie:       auth.CookieConfig{Secure: secure},
 		Members:      fakeMembers{st},
 		Devices:      devices.NewService(ds, br, nil, logger),
+		Shipments:    shipments.NewService(ss, nil),
 		LoginLimiter: auth.NewLoginLimiter(3, time.Minute, nil),
 	})
-	return &env{h: h, auth: st, broker: br, devs: ds, orgs: orgs}
+	return &env{h: h, auth: st, broker: br, devs: ds, ships: ss, orgs: orgs}
 }
 
 // client is a signed-in caller: its cookie and CSRF token.

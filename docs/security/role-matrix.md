@@ -12,6 +12,11 @@ matrix fails that test until both are updated.
 | `members:read` — list members and their roles | — | — | ✅ | ✅ | ✅ |
 | `devices:read` — list devices, calibration state | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `devices:write` — register and revoke devices | — | — | — | — | ✅ |
+| `profiles:read` — product profiles and their versions | ✅ | ✅ | ✅ | ✅ | — |
+| `profiles:write` — create profiles, add limit versions | — | ✅ | — | — | — |
+| `shipments:read` — shipments, legs, pinned profile, history, sensor assignments, readings | ✅ | ✅ | ✅ | ✅ | — |
+| `shipments:write` — create, start, deliver and cancel shipments; assign sensors and end assignments | ✅ | — | — | — | — |
+| `shipments:close` — close delivered shipments | — | ✅ | — | — | — |
 
 ## Routes
 
@@ -25,6 +30,18 @@ matrix fails that test until both are updated.
 | `GET /api/v1/orgs/{org}/devices/{id}` | session + membership + `devices:read` |
 | `POST /api/v1/orgs/{org}/devices` | session + CSRF + membership + `devices:write` |
 | `POST /api/v1/orgs/{org}/devices/{id}/revoke` | session + CSRF + membership + `devices:write` |
+| `GET /api/v1/orgs/{org}/profiles` | session + membership + `profiles:read` |
+| `GET /api/v1/orgs/{org}/profiles/{id}` | session + membership + `profiles:read` |
+| `POST /api/v1/orgs/{org}/profiles` | session + CSRF + membership + `profiles:write` |
+| `POST /api/v1/orgs/{org}/profiles/{id}/versions` | session + CSRF + membership + `profiles:write` |
+| `GET /api/v1/orgs/{org}/shipments?status=&limit=&cursor=` | session + membership + `shipments:read` |
+| `GET /api/v1/orgs/{org}/shipments/{id}` | session + membership + `shipments:read` |
+| `POST /api/v1/orgs/{org}/shipments` | session + CSRF + membership + `shipments:write` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/start` · `/deliver` · `/cancel` | session + CSRF + membership + `shipments:write` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/close` | session + CSRF + membership + `shipments:close` |
+| `GET /api/v1/orgs/{org}/shipments/{id}/readings?resolution=&from=&to=` | session + membership + `shipments:read` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/assignments` | session + CSRF + membership + `shipments:write` |
+| `POST /api/v1/orgs/{org}/shipments/{id}/assignments/{assignment}/end` | session + CSRF + membership + `shipments:write` |
 
 ## Answers
 
@@ -34,8 +51,44 @@ matrix fails that test until both are updated.
 | State-changing request without the session's `X-CSRF-Token` | 403 | `csrf_failed` |
 | Not a member of `{org}`, or `{org}` does not exist | 404 | `not_found` |
 | Member without the permission | 403 | `forbidden` |
-| Device of another organization, or a malformed device ID | 404 | `not_found` |
+| Device, profile or shipment of another organization, or a malformed ID | 404 | `not_found` |
+| Shipment on a profile of another organization | 422 | `validation_failed` (`profileId`) |
+| Lifecycle action from a status that does not allow it (skipped step, final status) | 409 | `invalid_transition` + `current` |
+| `version` / `baseVersion` older than the stored one (another tab changed it) | 409 | `stale_version` + `current` |
+| Sensor of another organization, a gateway or a revoked sensor | 422 | `validation_failed` (`deviceId`) |
+| Sensor already assigned during part of the period (any shipment of the organization) | 409 | `assignment_overlap` + `conflicts` |
+| Assignment to a delivered, closed or canceled shipment | 409 | `shipment_not_assignable` |
+| Ending an assignment that already ended or was withdrawn | 409 | `assignment_ended` |
 
 Non-members and unknown organizations get the same answer, so organization
-slugs cannot be probed. Device lookups always filter by the organization in
-the path, so a device ID from another organization is simply not found.
+slugs cannot be probed. Device, profile and shipment lookups always filter by
+the organization in the path, so an ID from another organization is simply
+not found. In the database, versions, shipments, legs and events reference
+their parents together with `org_id`, so a row can never point across
+organizations.
+
+## Shipment lifecycle
+
+`planned → in_transit → delivered → closed`, or `planned → canceled` (a
+reason is required). `closed` and `canceled` are final. Every action sends
+the shipment `version` the caller saw; the change and its entry in the
+append-only `shipment_events` log are written in one transaction. The same
+moves are enforced by the `shipments_guard` trigger, so no client can skip a
+step. A shipment pins the profile version that was current when it was
+created; new profile versions apply to new shipments only.
+
+## Sensor assignments
+
+A reading belongs to a shipment only while its sensor is assigned to that
+shipment: `measured_at` inside the assignment's half-open period
+`[from, to)`. `device_assignments` has an exclusion constraint
+(`btree_gist`) so one device can never hold two overlapping active periods,
+whichever client writes them; the API answers `assignment_overlap` with the
+assignment in the way. A period may start at most 5 minutes in the past, so
+readings already stored never move to another shipment afterwards. Ending
+an assignment before it starts withdraws it (kept for the record, no longer
+blocking the device); otherwise its end moves to now. Delivering or
+canceling a shipment ends every period still running in the same
+transaction. The `device_assignments_guard` trigger keeps the device,
+shipment and start fixed, only lets the end move earlier and refuses
+deletes.
