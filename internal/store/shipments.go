@@ -33,6 +33,11 @@ func (s *ShipmentStore) inTx(ctx context.Context, fn func(q *db.Queries) error) 
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(s.q.WithTx(tx)) })
 }
 
+// inShipmentTx is inTx with the raw transaction too (assignment queries).
+func (s *ShipmentStore) inShipmentTx(ctx context.Context, fn func(tx pgx.Tx, q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(tx, s.q.WithTx(tx)) })
+}
+
 func isConstraint(err error, name string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
@@ -137,7 +142,7 @@ func getProfile(ctx context.Context, q *db.Queries, orgID, id uuid.UUID) (shipme
 // CreateShipment implements shipments.Store.
 func (s *ShipmentStore) CreateShipment(ctx context.Context, p shipments.CreateShipmentParams) (shipments.Detail, error) {
 	var out shipments.Detail
-	err := s.inTx(ctx, func(q *db.Queries) error {
+	err := s.inShipmentTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		prof, err := q.ShareLockProductProfile(ctx, db.ShareLockProductProfileParams{OrgID: p.OrgID, ID: p.ProfileID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return shipments.ErrProfileNotFound
@@ -169,7 +174,7 @@ func (s *ShipmentStore) CreateShipment(ctx context.Context, p shipments.CreateSh
 		}); err != nil {
 			return fmt.Errorf("insert create event: %w", err)
 		}
-		out, err = getShipment(ctx, q, p.OrgID, row.ID)
+		out, err = getShipment(ctx, tx, q, p.OrgID, row.ID)
 		return err
 	})
 	return out, err
@@ -202,7 +207,7 @@ func (s *ShipmentStore) GetShipment(ctx context.Context, orgID, id uuid.UUID) (s
 	var out shipments.Detail
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		var err error
-		out, err = getShipment(ctx, s.q.WithTx(tx), orgID, id)
+		out, err = getShipment(ctx, tx, s.q.WithTx(tx), orgID, id)
 		return err
 	})
 	return out, err
@@ -211,7 +216,7 @@ func (s *ShipmentStore) GetShipment(ctx context.Context, orgID, id uuid.UUID) (s
 // Transition implements shipments.Store.
 func (s *ShipmentStore) Transition(ctx context.Context, p shipments.TransitionParams) (shipments.Detail, error) {
 	var out shipments.Detail
-	err := s.inTx(ctx, func(q *db.Queries) error {
+	err := s.inShipmentTx(ctx, func(tx pgx.Tx, q *db.Queries) error {
 		cur, err := q.LockShipment(ctx, db.LockShipmentParams{OrgID: p.OrgID, ID: p.ID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return shipments.ErrNotFound
@@ -259,13 +264,20 @@ func (s *ShipmentStore) Transition(ctx context.Context, p shipments.TransitionPa
 		}); err != nil {
 			return fmt.Errorf("insert %s event: %w", p.Action, err)
 		}
-		out, err = getShipment(ctx, q, p.OrgID, p.ID)
+		// Readings after delivery or cancellation no longer belong to the
+		// shipment: close every period still running.
+		if p.Action == shipments.ActionDeliver || p.Action == shipments.ActionCancel {
+			if err := endOpenAssignments(ctx, tx, p.OrgID, p.ID, p.By, at); err != nil {
+				return err
+			}
+		}
+		out, err = getShipment(ctx, tx, q, p.OrgID, p.ID)
 		return err
 	})
 	return out, err
 }
 
-func getShipment(ctx context.Context, q *db.Queries, orgID, id uuid.UUID) (shipments.Detail, error) {
+func getShipment(ctx context.Context, tx db.DBTX, q *db.Queries, orgID, id uuid.UUID) (shipments.Detail, error) {
 	row, err := q.GetShipment(ctx, db.GetShipmentParams{OrgID: orgID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return shipments.Detail{}, shipments.ErrNotFound
@@ -289,13 +301,18 @@ func getShipment(ctx context.Context, q *db.Queries, orgID, id uuid.UUID) (shipm
 	if err != nil {
 		return shipments.Detail{}, fmt.Errorf("list events: %w", err)
 	}
+	assignments, err := listAssignments(ctx, tx, orgID, id)
+	if err != nil {
+		return shipments.Detail{}, err
+	}
 	d := shipments.Detail{
 		Shipment: toShipment(row),
 		Profile: shipments.ProfileSnapshot{
 			Code: prof.Code, Name: prof.Name, Version: toProfileVersion(ver), LatestVersion: prof.LatestVersion,
 		},
-		Legs:   make([]shipments.Leg, len(legs)),
-		Events: make([]shipments.Event, len(events)),
+		Legs:        make([]shipments.Leg, len(legs)),
+		Events:      make([]shipments.Event, len(events)),
+		Assignments: assignments,
 	}
 	for i, l := range legs {
 		d.Legs[i] = shipments.Leg{

@@ -120,5 +120,8 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/deliver", org(auth.PermShipmentsWrite, sh.transition(shipments.ActionDeliver)))
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/cancel", org(auth.PermShipmentsWrite, sh.transition(shipments.ActionCancel)))
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/close", org(auth.PermShipmentsClose, sh.transition(shipments.ActionClose)))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments", org(auth.PermShipmentsWrite, sh.assign))
+		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments/{assignment}/end", org(auth.PermShipmentsWrite, sh.endAssignment))
+		mux.Handle("GET /api/v1/orgs/{org}/shipments/{id}/readings", org(auth.PermShipmentsRead, sh.readings))
 	}
 }

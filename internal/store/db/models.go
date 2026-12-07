@@ -27,6 +27,21 @@ type Device struct {
 	RevokedBy      *uuid.UUID
 }
 
+// Time-bounded sensor-to-shipment links; readings attach by measured_at <@ valid_during.
+type DeviceAssignment struct {
+	ID          uuid.UUID
+	OrgID       uuid.UUID
+	ShipmentID  uuid.UUID
+	DeviceID    uuid.UUID
+	ValidDuring pgtype.Range[pgtype.Timestamptz]
+	// withdrawn = ended before it started; ignored by readings and the overlap rule.
+	Status    string
+	CreatedAt time.Time
+	CreatedBy uuid.UUID
+	EndedAt   *time.Time
+	EndedBy   *uuid.UUID
+}
+
 type Membership struct {
 	OrgID  uuid.UUID
 	UserID uuid.UUID

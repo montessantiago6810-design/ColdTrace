@@ -95,12 +95,14 @@ type ProfileSnapshot struct {
 	LatestVersion int32
 }
 
-// Detail is a shipment with its profile snapshot, legs and history.
+// Detail is a shipment with its profile snapshot, legs, history and
+// device assignments (ordered by start).
 type Detail struct {
-	Shipment Shipment
-	Profile  ProfileSnapshot
-	Legs     []Leg
-	Events   []Event
+	Shipment    Shipment
+	Profile     ProfileSnapshot
+	Legs        []Leg
+	Events      []Event
+	Assignments []Assignment
 }
 
 // LegInput is one leg as sent by a client. Times are RFC 3339.
@@ -202,8 +204,11 @@ type Store interface {
 	GetShipment(ctx context.Context, orgID, id uuid.UUID) (Detail, error) // ErrNotFound
 	// Transition locks the shipment and applies the action: ErrNotFound,
 	// ErrStaleVersion if ExpectedVersion is not current (checked first),
-	// ErrInvalidTransition.
+	// ErrInvalidTransition. Deliver and cancel end every assignment still
+	// open at that moment (EndAt) in the same transaction.
 	Transition(ctx context.Context, p TransitionParams) (Detail, error)
+
+	AssignmentStore
 }
 
 // Service validates input and applies the lifecycle rules.

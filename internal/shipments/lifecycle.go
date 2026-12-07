@@ -71,3 +71,7 @@ func AllowedActions(s Status) []Action {
 	}
 	return out
 }
+
+// AcceptsAssignments reports whether devices may be assigned to a
+// shipment in s: only before delivery.
+func (s Status) AcceptsAssignments() bool { return s == StatusPlanned || s == StatusInTransit }

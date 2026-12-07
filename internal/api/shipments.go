@@ -99,12 +99,66 @@ type ShipmentEventJSON struct {
 	Actor   uuid.UUID `json:"actor"`
 }
 
+// AssignmentJSON is one device assignment. To is null while open.
+type AssignmentJSON struct {
+	ID                uuid.UUID  `json:"id"`
+	ShipmentID        uuid.UUID  `json:"shipmentId"`
+	ShipmentReference string     `json:"shipmentReference"`
+	DeviceID          uuid.UUID  `json:"deviceId"`
+	DeviceSerial      string     `json:"deviceSerial"`
+	DeviceName        string     `json:"deviceName"`
+	From              time.Time  `json:"from"`
+	To                *time.Time `json:"to"`
+	Status            string     `json:"status"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	EndedAt           *time.Time `json:"endedAt"`
+}
+
 // ShipmentDetailJSON is the body of GET /shipments/{id}.
 type ShipmentDetailJSON struct {
 	ShipmentJSON
-	Profile ShipmentProfileJSON `json:"profile"`
-	Legs    []LegJSON           `json:"legs"`
-	Events  []ShipmentEventJSON `json:"events"`
+	Profile     ShipmentProfileJSON `json:"profile"`
+	Legs        []LegJSON           `json:"legs"`
+	Events      []ShipmentEventJSON `json:"events"`
+	Assignments []AssignmentJSON    `json:"assignments"`
+	// CanAssign is true while devices may be assigned (planned, in transit).
+	CanAssign bool `json:"canAssign"`
+}
+
+// ReadingPointJSON is one raw reading (n = 1) or one bucket.
+type ReadingPointJSON struct {
+	T        time.Time `json:"t"`
+	MinMilli int32     `json:"minCMilli"`
+	MaxMilli int32     `json:"maxCMilli"`
+	AvgMilli int32     `json:"avgCMilli"`
+	N        int32     `json:"n"`
+	DoorOpen int32     `json:"doorOpen"`
+}
+
+// SeriesJSON is the readings of one device.
+type SeriesJSON struct {
+	DeviceID     uuid.UUID          `json:"deviceId"`
+	DeviceSerial string             `json:"deviceSerial"`
+	DeviceName   string             `json:"deviceName"`
+	Points       []ReadingPointJSON `json:"points"`
+}
+
+// ShipmentReadingsJSON is the body of GET /shipments/{id}/readings.
+type ShipmentReadingsJSON struct {
+	ShipmentID     uuid.UUID    `json:"shipmentId"`
+	ProfileVersion int32        `json:"profileVersion"`
+	Limits         LimitsJSON   `json:"limits"`
+	Resolution     string       `json:"resolution"`
+	From           time.Time    `json:"from"`
+	To             time.Time    `json:"to"`
+	Truncated      bool         `json:"truncated"`
+	Series         []SeriesJSON `json:"series"`
+}
+
+type assignRequest struct {
+	DeviceID string `json:"deviceId"`
+	From     string `json:"from"`
+	To       string `json:"to"`
 }
 
 type limitsRequest struct {
@@ -201,8 +255,13 @@ func shipmentDetailJSON(d shipments.Detail) ShipmentDetailJSON {
 			ID: d.Shipment.ProfileID, Code: d.Profile.Code, Name: d.Profile.Name, Version: d.Profile.Version.Version,
 			LatestVersion: d.Profile.LatestVersion, Limits: limitsJSON(d.Profile.Version.Limits),
 		},
-		Legs:   make([]LegJSON, len(d.Legs)),
-		Events: make([]ShipmentEventJSON, len(d.Events)),
+		Legs:        make([]LegJSON, len(d.Legs)),
+		Events:      make([]ShipmentEventJSON, len(d.Events)),
+		Assignments: make([]AssignmentJSON, len(d.Assignments)),
+		CanAssign:   d.Shipment.Status.AcceptsAssignments(),
+	}
+	for i, a := range d.Assignments {
+		out.Assignments[i] = assignmentJSON(a)
 	}
 	for i, l := range d.Legs {
 		out.Legs[i] = LegJSON{
@@ -218,8 +277,20 @@ func shipmentDetailJSON(d shipments.Detail) ShipmentDetailJSON {
 	return out
 }
 
+func assignmentJSON(a shipments.Assignment) AssignmentJSON {
+	return AssignmentJSON{
+		ID: a.ID, ShipmentID: a.ShipmentID, ShipmentReference: a.ShipmentReference, DeviceID: a.DeviceID,
+		DeviceSerial: a.DeviceSerial, DeviceName: a.DeviceName, From: a.From, To: a.To, Status: string(a.Status),
+		CreatedAt: a.CreatedAt, EndedAt: a.EndedAt,
+	}
+}
+
 func pathID(w http.ResponseWriter, r *http.Request, what string) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue("id"))
+	return pathUUID(w, r, "id", what)
+}
+
+func pathUUID(w http.ResponseWriter, r *http.Request, name, what string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(r.PathValue(name))
 	if err != nil {
 		// Same answer as an unknown row.
 		httpx.WriteError(w, r, http.StatusNotFound, "not_found", what+" not found")
@@ -445,11 +516,99 @@ func (h *shipmentHandlers) conflictWithShipment(w http.ResponseWriter, r *http.R
 	})
 }
 
+func (h *shipmentHandlers) assign(w http.ResponseWriter, r *http.Request) {
+	mem, _ := auth.MembershipFrom(r.Context())
+	p, _ := auth.PrincipalFrom(r.Context())
+	id, ok := pathID(w, r, "shipment")
+	if !ok {
+		return
+	}
+	var req assignRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	a, err := h.svc.Assign(r.Context(), mem.OrgID, id, p.UserID, shipments.NewAssignment(req))
+	if err != nil {
+		h.fail(w, r, "shipment", err)
+		return
+	}
+	h.logger.InfoContext(r.Context(), "device assigned",
+		slog.String("org_id", mem.OrgID.String()), slog.String("shipment_id", id.String()),
+		slog.String("assignment_id", a.ID.String()), slog.String("device_id", a.DeviceID.String()), slog.String("by", p.UserID.String()))
+	w.Header().Set("Location", r.URL.Path+"/"+a.ID.String())
+	httpx.WriteJSON(w, http.StatusCreated, assignmentJSON(a))
+}
+
+func (h *shipmentHandlers) endAssignment(w http.ResponseWriter, r *http.Request) {
+	mem, _ := auth.MembershipFrom(r.Context())
+	p, _ := auth.PrincipalFrom(r.Context())
+	id, ok := pathID(w, r, "assignment")
+	if !ok {
+		return
+	}
+	aid, ok := pathUUID(w, r, "assignment", "assignment")
+	if !ok {
+		return
+	}
+	a, err := h.svc.EndAssignment(r.Context(), mem.OrgID, id, aid, p.UserID)
+	if err != nil {
+		h.fail(w, r, "assignment", err)
+		return
+	}
+	h.logger.InfoContext(r.Context(), "device assignment ended",
+		slog.String("org_id", mem.OrgID.String()), slog.String("shipment_id", id.String()),
+		slog.String("assignment_id", aid.String()), slog.String("status", string(a.Status)), slog.String("by", p.UserID.String()))
+	httpx.WriteJSON(w, http.StatusOK, assignmentJSON(a))
+}
+
+func (h *shipmentHandlers) readings(w http.ResponseWriter, r *http.Request) {
+	mem, _ := auth.MembershipFrom(r.Context())
+	id, ok := pathID(w, r, "shipment")
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	res, err := h.svc.Readings(r.Context(), mem.OrgID, id, shipments.ReadingsQuery{
+		Resolution: q.Get("resolution"), From: q.Get("from"), To: q.Get("to"),
+	})
+	if err != nil {
+		h.fail(w, r, "shipment", err)
+		return
+	}
+	out := ShipmentReadingsJSON{
+		ShipmentID: res.Shipment.ID, ProfileVersion: res.Shipment.ProfileVersion, Limits: limitsJSON(res.Limits),
+		Resolution: string(res.Resolution), From: res.From, To: res.To, Truncated: res.Truncated,
+		Series: make([]SeriesJSON, len(res.Series)),
+	}
+	for i, s := range res.Series {
+		js := SeriesJSON{DeviceID: s.DeviceID, DeviceSerial: s.DeviceSerial, DeviceName: s.DeviceName, Points: make([]ReadingPointJSON, len(s.Points))}
+		for j, pt := range s.Points {
+			js.Points[j] = ReadingPointJSON{T: pt.At, MinMilli: pt.MinMilli, MaxMilli: pt.MaxMilli, AvgMilli: pt.AvgMilli, N: pt.N, DoorOpen: pt.DoorOpen}
+		}
+		out.Series[i] = js
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 func (h *shipmentHandlers) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	var verr *shipments.ValidationError
+	var overlap *shipments.OverlapError
 	switch {
 	case errors.As(err, &verr):
 		httpx.WriteValidation(w, r, verr.Fields)
+	case errors.As(err, &overlap):
+		conflicts := make([]AssignmentJSON, len(overlap.Conflicts))
+		for i, c := range overlap.Conflicts {
+			conflicts[i] = assignmentJSON(c)
+		}
+		httpx.WriteJSON(w, http.StatusConflict, map[string]any{
+			"code": "assignment_overlap", "message": "the device is already assigned during part of this period",
+			"requestId": httpx.RequestIDFrom(r.Context()), "conflicts": conflicts,
+		})
+	case errors.Is(err, shipments.ErrNotAssignable):
+		httpx.WriteError(w, r, http.StatusConflict, "shipment_not_assignable", "devices can only be assigned before the shipment is delivered")
+	case errors.Is(err, shipments.ErrAssignmentEnded):
+		httpx.WriteError(w, r, http.StatusConflict, "assignment_ended", "the assignment has already ended")
 	case errors.Is(err, shipments.ErrNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, "not_found", what+" not found")
 	case errors.Is(err, shipments.ErrDuplicateCode):
