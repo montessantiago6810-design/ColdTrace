@@ -23,7 +23,7 @@ import (
 const timescaleImage = "timescale/timescaledb:2.32.1-pg17"
 
 // latestVersion is the number of the newest migration.
-const latestVersion = 5
+const latestVersion = 6
 
 // databaseURL returns COLDTRACE_TEST_DATABASE_URL when set (an empty,
 // disposable database), otherwise starts a TimescaleDB container.

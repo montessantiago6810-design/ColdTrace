@@ -183,9 +183,24 @@ func endOpenAssignments(ctx context.Context, tx pgx.Tx, orgID, shipmentID, by uu
 	return nil
 }
 
+// rollupViews are the per-device rollups by bucket width (migration
+// 00006): continuous aggregates with TimescaleDB, plain views without.
+var rollupViews = map[time.Duration]string{
+	time.Minute:      "readings_1m",
+	15 * time.Minute: "readings_15m",
+}
+
 // ShipmentReadings implements shipments.AssignmentStore. Raw readings come
-// oldest first; buckets use date_bin from 2000-01-01 UTC, the same origin
-// as TimescaleDB's time_bucket, so later continuous aggregates line up.
+// oldest first; buckets start at multiples of the width since 2000-01-01
+// UTC, the same boundaries as TimescaleDB's time_bucket.
+//
+// Buckets are read from the rollups where a whole bucket lies inside the
+// window and inside one assignment period. Buckets cut by the window or by
+// a period bound are computed from the raw readings of the part that
+// belongs to the shipment, so a bucket never counts readings taken before
+// the sensor was assigned or after it was taken off. Both parts carry sum
+// and count, and a bucket split between two back-to-back periods of the
+// same sensor is merged, so the result equals grouping the raw readings.
 func (s *ShipmentStore) ShipmentReadings(ctx context.Context, p shipments.ReadingsParams) ([]shipments.ReadingPoint, error) {
 	var rows pgx.Rows
 	var err error
@@ -200,17 +215,54 @@ func (s *ShipmentStore) ShipmentReadings(ctx context.Context, p shipments.Readin
 			ORDER BY r.measured_at, r.device_id, r.seq
 			LIMIT $5`, p.OrgID, p.ShipmentID, p.From, p.To, p.MaxRows)
 	} else {
-		rows, err = s.pool.Query(ctx, `SELECT r.device_id,
-				date_bin(make_interval(secs => $5), r.measured_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
-				min(r.temp_c_milli), max(r.temp_c_milli), round(avg(r.temp_c_milli))::integer,
-				count(*)::integer, (count(*) FILTER (WHERE r.door_open))::integer
-			FROM device_assignments a
-			JOIN readings r ON r.org_id = a.org_id AND r.device_id = a.device_id
-			WHERE a.org_id = $1 AND a.shipment_id = $2 AND a.status = 'active'
-			  AND r.measured_at >= $3 AND r.measured_at < $4
-			  AND r.measured_at <@ a.valid_during
-			GROUP BY r.device_id, bucket
-			ORDER BY bucket, r.device_id
+		view, ok := rollupViews[p.Bucket]
+		if !ok {
+			return nil, fmt.Errorf("shipment readings: no rollup for %s buckets", p.Bucket)
+		}
+		// periods: each active assignment clipped to the window [lo, hi),
+		// with [fs, fe) the whole buckets inside it (fs > fe when there are
+		// none). Assignment periods are half-open [from, to).
+		rows, err = s.pool.Query(ctx, `WITH w AS (
+				SELECT make_interval(secs => $5) AS width, TIMESTAMPTZ '2000-01-01 00:00:00+00' AS origin
+			), clipped AS (
+				SELECT a.device_id, a.valid_during,
+					greatest($3::timestamptz, lower(a.valid_during)) AS lo,
+					least($4::timestamptz, coalesce(upper(a.valid_during), $4::timestamptz)) AS hi
+				FROM device_assignments a
+				WHERE a.org_id = $1 AND a.shipment_id = $2 AND a.status = 'active'
+				  AND a.valid_during && tstzrange($3, $4, '[)')
+			), periods AS (
+				SELECT c.*,
+					CASE WHEN date_bin(w.width, c.lo, w.origin) = c.lo THEN c.lo
+					     ELSE date_bin(w.width, c.lo, w.origin) + w.width END AS fs,
+					date_bin(w.width, c.hi, w.origin) AS fe
+				FROM clipped c CROSS JOIN w
+				WHERE c.lo < c.hi
+			), parts AS (
+				SELECT v.device_id, v.bucket, v.min_milli, v.max_milli, v.sum_milli::bigint AS sum_milli,
+					v.n::bigint AS n, v.door_open_n::bigint AS door_open_n
+				FROM periods p
+				JOIN LATERAL (
+					SELECT * FROM `+view+` v
+					WHERE v.org_id = $1 AND v.device_id = p.device_id AND v.bucket >= p.fs AND v.bucket < p.fe
+				) v ON true
+				UNION ALL
+				SELECT r.device_id, date_bin(w.width, r.measured_at, w.origin) AS bucket,
+					min(r.temp_c_milli), max(r.temp_c_milli), sum(r.temp_c_milli)::bigint,
+					count(*)::bigint, (count(*) FILTER (WHERE r.door_open))::bigint
+				FROM periods p
+				CROSS JOIN LATERAL (VALUES (p.lo, least(p.fs, p.hi)), (greatest(p.fs, p.fe), p.hi)) e(s, t)
+				JOIN readings r ON r.org_id = $1 AND r.device_id = p.device_id
+					AND r.measured_at >= e.s AND r.measured_at < e.t
+				CROSS JOIN w
+				WHERE e.s < e.t AND r.measured_at <@ p.valid_during
+				GROUP BY r.device_id, 2
+			)
+			SELECT device_id, bucket, min(min_milli), max(max_milli),
+				round(sum(sum_milli)::numeric / sum(n))::integer, sum(n)::integer, sum(door_open_n)::integer
+			FROM parts
+			GROUP BY device_id, bucket
+			ORDER BY bucket, device_id
 			LIMIT $6`, p.OrgID, p.ShipmentID, p.From, p.To, p.Bucket.Seconds(), p.MaxRows)
 	}
 	if err != nil {

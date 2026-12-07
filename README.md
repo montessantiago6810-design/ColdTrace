@@ -125,6 +125,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 
 - [Local setup, environment variables and CI](docs/setup.md)
 - [Ingestion: guarantees, payload schema, gateway backfill](docs/ingestion.md)
+- [Shipments: profiles, lifecycle, sensor assignments and reading rollups](docs/shipments.md)
 - [Charter, personas and glossary](docs/charter.md)
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Role matrix](docs/security/role-matrix.md)
