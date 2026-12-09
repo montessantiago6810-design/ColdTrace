@@ -40,8 +40,9 @@ type Sample struct {
 }
 
 // Celsius returns the MKT of the samples in °C. Samples with a zero
-// weight are ignored; negative weights, temperatures or activation
-// energies outside the bounds are errors.
+// weight are ignored; negative weights, a total weight beyond
+// math.MaxInt64 (about 292 years), temperatures or activation energies
+// outside the bounds are errors.
 func Celsius(samples []Sample, activationEnergyJPerMol int32) (float64, error) {
 	if activationEnergyJPerMol < MinActivationEnergyJMol || activationEnergyJPerMol > MaxActivationEnergyJMol {
 		return 0, fmt.Errorf("mkt: activation energy %d J/mol outside [%d, %d]",
@@ -54,6 +55,9 @@ func Celsius(samples []Sample, activationEnergyJPerMol int32) (float64, error) {
 		}
 		if s.TempCMilli < MinTempCMilli || s.TempCMilli > MaxTempCMilli {
 			return 0, fmt.Errorf("mkt: sample %d temperature %d m°C out of bounds", i, s.TempCMilli)
+		}
+		if int64(s.Weight) > math.MaxInt64-total {
+			return 0, fmt.Errorf("mkt: total weight overflows at sample %d", i)
 		}
 		total += int64(s.Weight)
 	}
