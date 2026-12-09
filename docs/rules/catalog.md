@@ -151,7 +151,7 @@ Property-based tests (`internal/rules/property_test.go`, `internal/mkt/property_
 
 ## Versioning
 
-`rules.EngineVersion` (currently `rules-1.0.0`) names the semantics in this catalog, and every `Evaluation` carries it; stored evaluations keep the version they were computed with, so a later engine never silently reinterprets an old result.
+`rules.EngineVersion` (currently `rules-1.0.0`) names the semantics in this catalog, and every `Evaluation` carries it; stored evaluations keep the version they were computed with, so a later engine never silently reinterprets an old result. The evaluator stores it in `rule_evaluations.engine_version` and on every alert, next to the pinned profile version and the gap threshold ([evaluator.md](../evaluator.md)).
 
 - **Patch** (`1.0.x`): bug fixes that make the engine match this catalog. Existing golden fixtures keep passing.
 - **Minor** (`1.x.0`): new rules or new evidence fields; existing outcomes do not change.

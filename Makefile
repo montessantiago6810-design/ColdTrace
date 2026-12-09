@@ -66,6 +66,10 @@ api: ## Run only the Go API
 ingest: ## Run the MQTT ingestor (readings -> TimescaleDB)
 	@$(LOAD_ENV) $(GO) run ./cmd/ingestor
 
+.PHONY: evaluate
+evaluate: ## Run the rule evaluator (readings -> evaluations, alerts, outbox)
+	@$(LOAD_ENV) $(GO) run ./cmd/evaluator
+
 SIM_FLEET   ?= .sim/fleet.json
 SIM_DEVICES ?= 20
 SIM_ARGS    ?= -ticks 120 -duplicates 0.02 -reorder 0.02 -gaps 0.002 -skewed-devices 1

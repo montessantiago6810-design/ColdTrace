@@ -51,6 +51,12 @@ func TestLoadOverrides(t *testing.T) {
 
 		IngestBatchSize:     500,
 		IngestFlushInterval: 250 * time.Millisecond,
+
+		EvalInterval:         5 * time.Second,
+		EvalAllowedLateness:  5 * time.Minute,
+		EvalIdleTimeout:      15 * time.Minute,
+		EvalExpectedInterval: time.Minute,
+		EvalBatch:            200,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -245,5 +251,30 @@ func TestLoadIngest(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "short-secret") {
 		t.Error("the password must not be echoed")
+	}
+}
+
+func TestLoadEval(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"COLDTRACE_EVAL_INTERVAL": "2s", "COLDTRACE_EVAL_ALLOWED_LATENESS": "10m",
+		"COLDTRACE_EVAL_IDLE_TIMEOUT": "30m", "COLDTRACE_EVAL_EXPECTED_INTERVAL": "5m", "COLDTRACE_EVAL_BATCH": "50",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EvalInterval != 2*time.Second || cfg.EvalAllowedLateness != 10*time.Minute || cfg.EvalIdleTimeout != 30*time.Minute ||
+		cfg.EvalExpectedInterval != 5*time.Minute || cfg.EvalBatch != 50 {
+		t.Fatalf("%+v", cfg)
+	}
+	for name, vars := range map[string]map[string]string{
+		"interval too short":      {"COLDTRACE_EVAL_INTERVAL": "10ms"},
+		"lateness not a duration": {"COLDTRACE_EVAL_ALLOWED_LATENESS": "five"},
+		"idle below lateness":     {"COLDTRACE_EVAL_ALLOWED_LATENESS": "20m", "COLDTRACE_EVAL_IDLE_TIMEOUT": "10m"},
+		"interval not minutes":    {"COLDTRACE_EVAL_EXPECTED_INTERVAL": "90s"},
+		"batch zero":              {"COLDTRACE_EVAL_BATCH": "0"},
+	} {
+		if _, err := Load(env(vars)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

@@ -52,6 +52,13 @@ type Config struct {
 	IngestBatchSize int
 	// IngestFlushInterval bounds how long a partial batch waits.
 	IngestFlushInterval time.Duration
+
+	// Evaluator settings (cmd/evaluator; see evaluator.Policy).
+	EvalInterval         time.Duration
+	EvalAllowedLateness  time.Duration
+	EvalIdleTimeout      time.Duration
+	EvalExpectedInterval time.Duration
+	EvalBatch            int
 }
 
 // RequireIngest reports what cmd/ingestor needs and is missing.
@@ -92,6 +99,12 @@ func Defaults() Config {
 
 		IngestBatchSize:     500,
 		IngestFlushInterval: 250 * time.Millisecond,
+
+		EvalInterval:         5 * time.Second,
+		EvalAllowedLateness:  5 * time.Minute,
+		EvalIdleTimeout:      15 * time.Minute,
+		EvalExpectedInterval: time.Minute,
+		EvalBatch:            200,
 	}
 }
 
@@ -164,6 +177,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	errs = append(errs, loadSession(lookup, &cfg)...)
 	errs = append(errs, loadMQTT(lookup, &cfg)...)
 	errs = append(errs, loadIngest(lookup, &cfg)...)
+	errs = append(errs, loadEval(lookup, &cfg)...)
 
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
@@ -276,6 +290,47 @@ func loadIngest(lookup LookupFunc, cfg *Config) []error {
 			errs = append(errs, fmt.Errorf("COLDTRACE_INGEST_FLUSH_INTERVAL: must be a duration between 10ms and 10s, got %q", v))
 		} else {
 			cfg.IngestFlushInterval = d
+		}
+	}
+	return errs
+}
+
+func loadEval(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	durations := []struct {
+		name     string
+		dst      *time.Duration
+		min, max time.Duration
+	}{
+		{"COLDTRACE_EVAL_INTERVAL", &cfg.EvalInterval, 100 * time.Millisecond, 10 * time.Minute},
+		{"COLDTRACE_EVAL_ALLOWED_LATENESS", &cfg.EvalAllowedLateness, 0, 24 * time.Hour},
+		{"COLDTRACE_EVAL_IDLE_TIMEOUT", &cfg.EvalIdleTimeout, 0, 7 * 24 * time.Hour},
+		{"COLDTRACE_EVAL_EXPECTED_INTERVAL", &cfg.EvalExpectedInterval, time.Minute, 24 * time.Hour},
+	}
+	for _, d := range durations {
+		v, ok := get(lookup, d.name)
+		if !ok {
+			continue
+		}
+		parsed, err := time.ParseDuration(v)
+		if err != nil || parsed < d.min || parsed > d.max {
+			errs = append(errs, fmt.Errorf("%s: must be a duration between %s and %s, got %q", d.name, d.min, d.max, v))
+			continue
+		}
+		*d.dst = parsed
+	}
+	if cfg.EvalExpectedInterval%time.Minute != 0 {
+		errs = append(errs, errors.New("COLDTRACE_EVAL_EXPECTED_INTERVAL: must be a whole number of minutes"))
+	}
+	if cfg.EvalIdleTimeout < cfg.EvalAllowedLateness {
+		errs = append(errs, errors.New("COLDTRACE_EVAL_IDLE_TIMEOUT: must be at least COLDTRACE_EVAL_ALLOWED_LATENESS"))
+	}
+	if v, ok := get(lookup, "COLDTRACE_EVAL_BATCH"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10000 {
+			errs = append(errs, fmt.Errorf("COLDTRACE_EVAL_BATCH: must be an integer between 1 and 10000, got %q", v))
+		} else {
+			cfg.EvalBatch = n
 		}
 	}
 	return errs

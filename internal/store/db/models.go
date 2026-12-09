@@ -11,6 +11,31 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Alert struct {
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	ShipmentID   uuid.UUID
+	AssignmentID uuid.UUID
+	DeviceID     uuid.UUID
+	RuleID       string
+	Rule         string
+	Direction    pgtype.Text
+	// Direction and start of the episode (or gap) when the alert opened; "window" for whole-period rules.
+	EpisodeKey string
+	// Grows to cover every later sighting of the same episode (late data can move its bounds).
+	EpisodeStart      time.Time
+	EpisodeEnd        time.Time
+	LimitMs           pgtype.Int8
+	ObservedMs        pgtype.Int8
+	MktCMilli         pgtype.Int4
+	Status            string
+	EngineVersion     string
+	FirstEvaluationID int64
+	LastEvaluationID  int64
+	OpenedAt          time.Time
+	UpdatedAt         time.Time
+}
+
 type Device struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID
@@ -42,6 +67,29 @@ type DeviceAssignment struct {
 	EndedBy   *uuid.UUID
 }
 
+// Evaluator position per device assignment (internal/store/evaluations.go).
+type EvaluationState struct {
+	AssignmentID      uuid.UUID
+	OrgID             uuid.UUID
+	ShipmentID        uuid.UUID
+	DeviceID          uuid.UUID
+	Watermark         *time.Time
+	EvaluatedThrough  *time.Time
+	ReceivedThrough   *time.Time
+	InputSha256       []byte
+	OutcomeSha256     []byte
+	LastEvaluationID  pgtype.Int8
+	CurrentEvaluation []byte
+	Evaluations       int32
+	LateReadings      int32
+	WindowReadings    int32
+	// Set by the evaluation done after the shipment was closed; later readings only count as post-close data.
+	FinalAt           *time.Time
+	PostCloseReadings int32
+	PostCloseFirstAt  *time.Time
+	CheckedAt         *time.Time
+}
+
 type Membership struct {
 	OrgID  uuid.UUID
 	UserID uuid.UUID
@@ -56,6 +104,17 @@ type Organization struct {
 	Slug      string
 	Name      string
 	CreatedAt time.Time
+}
+
+type OutboxEvent struct {
+	ID            int64
+	OrgID         uuid.UUID
+	Type          string
+	AggregateType string
+	AggregateID   uuid.UUID
+	Payload       []byte
+	CreatedAt     time.Time
+	PublishedAt   *time.Time
 }
 
 type ProductProfile struct {
@@ -100,6 +159,28 @@ type Reading struct {
 	DoorOpen   pgtype.Bool
 	BatteryPct pgtype.Int2
 	Source     string
+}
+
+type RuleEvaluation struct {
+	ID              int64
+	OrgID           uuid.UUID
+	ShipmentID      uuid.UUID
+	AssignmentID    uuid.UUID
+	DeviceID        uuid.UUID
+	EngineVersion   string
+	ProfileID       uuid.UUID
+	ProfileVersion  int32
+	GapThresholdMin int32
+	WindowStart     time.Time
+	WindowEnd       time.Time
+	Watermark       time.Time
+	Trigger         string
+	Readings        int32
+	LateReadings    int32
+	InputSha256     []byte
+	OutcomeSha256   []byte
+	Evaluation      []byte
+	CreatedAt       time.Time
 }
 
 type Session struct {
