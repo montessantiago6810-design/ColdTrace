@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
@@ -27,6 +28,8 @@ type Options struct {
 	Devices *devices.Service
 	// Shipments enables the product profile and shipment routes.
 	Shipments *shipments.Service
+	// Alerts enables the alert list, detail, acknowledge and resolve routes.
+	Alerts *alerts.Service
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
 
@@ -123,5 +126,13 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments", org(auth.PermShipmentsWrite, sh.assign))
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments/{assignment}/end", org(auth.PermShipmentsWrite, sh.endAssignment))
 		mux.Handle("GET /api/v1/orgs/{org}/shipments/{id}/readings", org(auth.PermShipmentsRead, sh.readings))
+	}
+
+	if opts.Alerts != nil {
+		ah := &alertHandlers{svc: opts.Alerts, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/alerts", org(auth.PermAlertsRead, ah.list))
+		mux.Handle("GET /api/v1/orgs/{org}/alerts/{id}", org(auth.PermAlertsRead, ah.get))
+		mux.Handle("POST /api/v1/orgs/{org}/alerts/{id}/acknowledge", org(auth.PermAlertsAcknowledge, ah.action(alerts.ActionAcknowledge)))
+		mux.Handle("POST /api/v1/orgs/{org}/alerts/{id}/resolve", org(auth.PermAlertsResolve, ah.action(alerts.ActionResolve)))
 	}
 }

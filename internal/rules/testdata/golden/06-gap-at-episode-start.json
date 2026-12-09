@@ -1,0 +1,22 @@
+{
+  "description": "No data from 30 to 50 min, then the first reading is already high. The known episode is 25 min, but it may have started up to 20 min earlier (45 min > 30): indeterminate, not within. Gap time is 166‰ of the window (rounded down), over the 100‰ MKT allowance.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 120,
+  "series": [
+    {"fromMin": 0, "toMin": 30, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 1},
+    {"fromMin": 50, "toMin": 70, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 8},
+    {"fromMin": 75, "toMin": 115, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 13}
+  ],
+  "expect": {
+    "readings": 21, "duplicates": 0, "outsideWindow": 0,
+    "episodes": [{"direction": "high", "startMin": 50, "endMin": 75, "durationMin": 25, "maxPossibleMin": 45, "open": false, "gapBefore": 0, "firstSeq": 8, "lastSeq": 12, "readings": 5, "peakCMilli": 9000, "doorOpenReadings": 0}],
+    "gaps": [{"kind": "between", "fromMin": 30, "toMin": 50, "afterSeq": 7, "beforeSeq": 8}],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 5, "episodes": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "indeterminate", "reason": "gap_at_episode_boundary", "limitMin": 30, "observedMin": 25, "episodes": [0], "gaps": [0]},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 25, "gapMin": 20},
+      {"ruleId": "R-GAP-15", "result": "breached", "reason": "gap_over_threshold", "limitMin": 15, "observedMin": 20, "gaps": [0]},
+      {"ruleId": "R-MKT", "result": "indeterminate", "reason": "gap_share_over_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 6195, "activationEnergyJPerMol": 83144, "coveredMin": 100, "gapMin": 20, "gapSharePermille": 166, "maxGapSharePermille": 100}}
+    ]
+  }
+}

@@ -74,7 +74,7 @@ flowchart LR
 
 ```text
 coldtrace/
-├── cmd/                   # api, ingestor, evaluator, worker, simulator
+├── cmd/                   # api, ingestor, evaluator, alerter, worker, simulator
 ├── internal/rules/        # pure rule engine with golden tests
 ├── internal/mkt/          # mean kinetic temperature
 ├── internal/domain/       # devices, shipments, profiles, readings, alerts, cases
@@ -101,7 +101,7 @@ coldtrace/
 | Week 1 | **Domain design & Go/SvelteKit bootstrap** — Add charter, rule catalog draft, ADR 0001 and Go API skeleton, scaffold SvelteKit dashboard, Compose stack and sqlc queries | ✅ Done |
 | Week 2 | **Orgs, device registry & ingestion** — Add orgs, session auth and device registry with broker ACLs, add readings hypertable, MQTT ingestor and fleet simulator, add gateway backfill endpoint and ingestion tests | ✅ Done |
 | Week 3 | **Shipments, profiles & assignments** — Add versioned product profiles and shipment lifecycle, add non-overlapping device assignments and shipment views, add continuous aggregate rollups | ✅ Done |
-| Week 4 | **Rule engine, MKT & alerts** — Add pure excursion, gap and MKT rules with golden fixtures, add windowed evaluator with watermarks and alerts, add acknowledgment and escalation | Planned |
+| Week 4 | **Rule engine, MKT & alerts** — Add pure excursion, gap and MKT rules with golden fixtures, add windowed evaluator with watermarks and alerts, add acknowledgment and escalation | ✅ Done |
 | Week 5 | **Live dashboard, case files & staging** — Add org-scoped SSE stream, dispatcher board and case files, add Postgres-backed job queue and pipeline telemetry, provision staging environment | Planned |
 | Week 6 | **Incident summaries, dispositions & reports** — Add case facts envelope and validated incident summaries, add QA disposition, CAPA drafts and shipment reports, add natural-language filter parsing | Planned |
 | Week 7 | **Hardening & release** — Audit org scoping, add limits, CSP and scanning, run ingestion abuse and chaos suites, tag release candidate with demo target and changelog, deploy public demo with monitoring | Planned |

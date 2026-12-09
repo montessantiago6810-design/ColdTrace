@@ -1,0 +1,17 @@
+{
+  "description": "No data at all is unknown, never in range: the whole window is one gap and every rule that could be hiding a breach is indeterminate.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 90,
+  "series": [],
+  "expect": {
+    "readings": 0, "duplicates": 0, "outsideWindow": 0, "episodes": [],
+    "gaps": [{"kind": "whole_window", "fromMin": 0, "toMin": 90}],
+    "results": [
+      {"ruleId": "R-THR", "result": "indeterminate", "reason": "data_gap", "outOfRangeReadings": 0, "gaps": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "indeterminate", "reason": "gap_longer_than_limit", "limitMin": 30, "observedMin": 0, "gaps": [0]},
+      {"ruleId": "R-EXC-CUM-60", "result": "indeterminate", "reason": "gaps_could_exceed_limit", "limitMin": 60, "observedMin": 0, "gapMin": 90, "gaps": [0]},
+      {"ruleId": "R-GAP-15", "result": "breached", "reason": "gap_over_threshold", "limitMin": 15, "observedMin": 90, "gaps": [0]},
+      {"ruleId": "R-MKT", "result": "indeterminate", "reason": "no_coverage", "mkt": {"limitCMilli": 8000, "activationEnergyJPerMol": 83144, "coveredMin": 0, "gapMin": 90, "gapSharePermille": 1000, "maxGapSharePermille": 100}}
+    ]
+  }
+}

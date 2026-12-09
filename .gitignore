@@ -5,6 +5,8 @@
 coverage.*
 go.work
 go.work.sum
+# rapid writes failing cases here; reproduce with -rapid.failfile
+testdata/rapid/
 
 # Node / SvelteKit
 node_modules/
@@ -24,3 +26,4 @@ build/
 
 # Simulator fleet files (device credentials)
 .sim/
+.mail/

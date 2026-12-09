@@ -1,0 +1,21 @@
+{
+  "description": "One low reading, then the sensor goes silent for the rest of the window. The episode has no known duration but may have lasted the whole 35-min trailing gap. The silent low reading covers no time, so MKT is built from the in-range readings only and is indeterminate anyway (583‰ gap).",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 60,
+  "series": [
+    {"fromMin": 0, "toMin": 20, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 1},
+    {"fromMin": 25, "toMin": 25, "everyMin": 5, "tempCMilli": 1000, "firstSeq": 6}
+  ],
+  "expect": {
+    "readings": 6, "duplicates": 0, "outsideWindow": 0,
+    "episodes": [{"direction": "low", "startMin": 25, "endMin": 25, "durationMin": 0, "maxPossibleMin": 35, "open": false, "gapAfter": 0, "firstSeq": 6, "lastSeq": 6, "readings": 1, "peakCMilli": 1000, "doorOpenReadings": 0}],
+    "gaps": [{"kind": "trailing", "fromMin": 25, "toMin": 60, "afterSeq": 6}],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 1, "episodes": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "indeterminate", "reason": "gap_at_episode_boundary", "limitMin": 30, "observedMin": 0, "episodes": [0], "gaps": [0]},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 0, "gapMin": 35},
+      {"ruleId": "R-GAP-15", "result": "breached", "reason": "gap_over_threshold", "limitMin": 15, "observedMin": 35, "gaps": [0]},
+      {"ruleId": "R-MKT", "result": "indeterminate", "reason": "gap_share_over_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 5000, "activationEnergyJPerMol": 83144, "coveredMin": 25, "gapMin": 35, "gapSharePermille": 583, "maxGapSharePermille": 100}}
+    ]
+  }
+}

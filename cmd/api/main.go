@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/api"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/broker"
@@ -66,6 +67,7 @@ func run() error {
 		opts.Devices = devices.NewService(store.NewDeviceStore(pool), prov, nil, logger)
 		opts.Shipments = shipments.NewService(store.NewShipmentStore(pool), nil)
 		opts.Backfill = store.NewBackfillStore(pool)
+		opts.Alerts = alerts.NewService(store.NewAlertStore(pool), nil)
 	}
 
 	srv := &http.Server{

@@ -1,0 +1,30 @@
+{
+  "description": "Three 25-min episodes: each is within the single-excursion limit, together 75 min exceed the 60-min cumulative limit.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 240,
+  "series": [
+    {"fromMin": 0, "toMin": 15, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 1},
+    {"fromMin": 20, "toMin": 40, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 5},
+    {"fromMin": 45, "toMin": 95, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 10},
+    {"fromMin": 100, "toMin": 120, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 21},
+    {"fromMin": 125, "toMin": 175, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 26},
+    {"fromMin": 180, "toMin": 200, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 37},
+    {"fromMin": 205, "toMin": 235, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 42}
+  ],
+  "expect": {
+    "readings": 48, "duplicates": 0, "outsideWindow": 0,
+    "episodes": [
+      {"direction": "high", "startMin": 20, "endMin": 45, "durationMin": 25, "maxPossibleMin": 25, "open": false, "firstSeq": 5, "lastSeq": 9, "readings": 5, "peakCMilli": 9000, "doorOpenReadings": 0},
+      {"direction": "high", "startMin": 100, "endMin": 125, "durationMin": 25, "maxPossibleMin": 25, "open": false, "firstSeq": 21, "lastSeq": 25, "readings": 5, "peakCMilli": 9000, "doorOpenReadings": 0},
+      {"direction": "high", "startMin": 180, "endMin": 205, "durationMin": 25, "maxPossibleMin": 25, "open": false, "firstSeq": 37, "lastSeq": 41, "readings": 5, "peakCMilli": 9000, "doorOpenReadings": 0}
+    ],
+    "gaps": [],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 15, "episodes": [0, 1, 2]},
+      {"ruleId": "R-EXC-DUR-30", "result": "within_limit", "limitMin": 30, "observedMin": 25},
+      {"ruleId": "R-EXC-CUM-60", "result": "breached", "reason": "total_over_limit", "limitMin": 60, "observedMin": 75, "gapMin": 0, "episodes": [0, 1, 2]},
+      {"ruleId": "R-GAP-15", "result": "within_limit", "limitMin": 15, "observedMin": 0},
+      {"ruleId": "R-MKT", "result": "within_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 6468, "activationEnergyJPerMol": 83144, "coveredMin": 240, "gapMin": 0, "gapSharePermille": 0, "maxGapSharePermille": 100}}
+    ]
+  }
+}
