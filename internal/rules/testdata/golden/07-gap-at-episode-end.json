@@ -1,0 +1,22 @@
+{
+  "description": "High readings from 20 to 40 min, then no data until an in-range reading at 60 min. The episode is known to last 20 min and may have lasted 40: indeterminate.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 90,
+  "series": [
+    {"fromMin": 0, "toMin": 15, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 1},
+    {"fromMin": 20, "toMin": 40, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 5},
+    {"fromMin": 60, "toMin": 85, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 10}
+  ],
+  "expect": {
+    "readings": 15, "duplicates": 0, "outsideWindow": 0,
+    "episodes": [{"direction": "high", "startMin": 20, "endMin": 40, "durationMin": 20, "maxPossibleMin": 40, "open": false, "gapAfter": 0, "firstSeq": 5, "lastSeq": 9, "readings": 5, "peakCMilli": 9000, "doorOpenReadings": 0}],
+    "gaps": [{"kind": "between", "fromMin": 40, "toMin": 60, "afterSeq": 9, "beforeSeq": 10}],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 5, "episodes": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "indeterminate", "reason": "gap_at_episode_boundary", "limitMin": 30, "observedMin": 20, "episodes": [0], "gaps": [0]},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 20, "gapMin": 20},
+      {"ruleId": "R-GAP-15", "result": "breached", "reason": "gap_over_threshold", "limitMin": 15, "observedMin": 20, "gaps": [0]},
+      {"ruleId": "R-MKT", "result": "indeterminate", "reason": "gap_share_over_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 6352, "activationEnergyJPerMol": 83144, "coveredMin": 70, "gapMin": 20, "gapSharePermille": 222, "maxGapSharePermille": 100}}
+    ]
+  }
+}

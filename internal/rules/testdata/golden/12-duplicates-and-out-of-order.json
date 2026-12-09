@@ -1,0 +1,31 @@
+{
+  "description": "Readings arrive shuffled, three are redelivered duplicates, one is before the window and one exactly at its (exclusive) end. The result equals the clean, sorted series.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 35,
+  "readings": [
+    {"seq": 8, "atMin": 35, "tempCMilli": 5000},
+    {"seq": 3, "atMin": 10, "tempCMilli": 9000},
+    {"seq": 5, "atMin": 20, "tempCMilli": 5000},
+    {"seq": 0, "atMin": -5, "tempCMilli": 5000},
+    {"seq": 6, "atMin": 25, "tempCMilli": 5000},
+    {"seq": 3, "atMin": 10, "tempCMilli": 9000},
+    {"seq": 1, "atMin": 0, "tempCMilli": 5000},
+    {"seq": 7, "atMin": 30, "tempCMilli": 5000},
+    {"seq": 5, "atMin": 20, "tempCMilli": 5000},
+    {"seq": 2, "atMin": 5, "tempCMilli": 5000},
+    {"seq": 3, "atMin": 10, "tempCMilli": 9000},
+    {"seq": 4, "atMin": 15, "tempCMilli": 5000}
+  ],
+  "expect": {
+    "readings": 7, "duplicates": 3, "outsideWindow": 2,
+    "episodes": [{"direction": "high", "startMin": 10, "endMin": 15, "durationMin": 5, "maxPossibleMin": 5, "open": false, "firstSeq": 3, "lastSeq": 3, "readings": 1, "peakCMilli": 9000, "doorOpenReadings": 0}],
+    "gaps": [],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 1, "episodes": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "within_limit", "limitMin": 30, "observedMin": 5},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 5, "gapMin": 0},
+      {"ruleId": "R-GAP-15", "result": "within_limit", "limitMin": 15, "observedMin": 0},
+      {"ruleId": "R-MKT", "result": "within_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 5704, "activationEnergyJPerMol": 83144, "coveredMin": 35, "gapMin": 0, "gapSharePermille": 0, "maxGapSharePermille": 100}}
+    ]
+  }
+}

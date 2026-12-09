@@ -1,0 +1,18 @@
+{
+  "description": "Readings exactly at min and max are in range (inclusive). The profile has no MKT limit, so R-MKT is not evaluated.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": null, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 60,
+  "series": [
+    {"fromMin": 0, "toMin": 50, "everyMin": 10, "tempCMilli": 2000, "firstSeq": 1},
+    {"fromMin": 5, "toMin": 55, "everyMin": 10, "tempCMilli": 8000, "firstSeq": 101}
+  ],
+  "expect": {
+    "readings": 12, "duplicates": 0, "outsideWindow": 0, "episodes": [], "gaps": [],
+    "results": [
+      {"ruleId": "R-THR", "result": "within_limit", "outOfRangeReadings": 0},
+      {"ruleId": "R-EXC-DUR-30", "result": "within_limit", "limitMin": 30, "observedMin": 0},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 0, "gapMin": 0},
+      {"ruleId": "R-GAP-15", "result": "within_limit", "limitMin": 15, "observedMin": 0}
+    ]
+  }
+}

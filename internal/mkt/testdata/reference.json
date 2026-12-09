@@ -1,0 +1,27 @@
+{
+  "comment": "Reference MKT values computed independently with 60-digit decimal arithmetic (R = 8.314462618 J/(mol·K), K = °C + 273.15). Weights are in seconds. expectedCMilli is the value rounded to whole milli-degrees; exactCMilli keeps six decimals so a rounding change is visible.",
+  "cases": [
+    {"name": "constant temperature equals itself", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": 5000, "weightSeconds": 3600}],
+     "exactCMilli": 5000.000000, "expectedCMilli": 5000},
+    {"name": "half 0 °C, half 20 °C sits above the arithmetic mean", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": 0, "weightSeconds": 3600}, {"tempCMilli": 20000, "weightSeconds": 3600}],
+     "exactCMilli": 14816.060083, "expectedCMilli": 14816},
+    {"name": "uneven sampling is weighted by time: 3 h at 2 °C, 1 h at 25 °C", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": 2000, "weightSeconds": 10800}, {"tempCMilli": 25000, "weightSeconds": 3600}],
+     "exactCMilli": 14541.508733, "expectedCMilli": 14542},
+    {"name": "below freezing", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": -20000, "weightSeconds": 7200}, {"tempCMilli": -15000, "weightSeconds": 1800}],
+     "exactCMilli": -18667.191000, "expectedCMilli": -18667},
+    {"name": "lower activation energy weights the warm half less", "activationEnergyJPerMol": 60000,
+     "samples": [{"tempCMilli": 0, "weightSeconds": 3600}, {"tempCMilli": 20000, "weightSeconds": 3600}],
+     "exactCMilli": 13701.520685, "expectedCMilli": 13702},
+    {"name": "fridge week with a 2 h warm spell", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": 4000, "weightSeconds": 432000}, {"tempCMilli": 6500, "weightSeconds": 86400},
+                 {"tempCMilli": 12000, "weightSeconds": 7200}, {"tempCMilli": 3000, "weightSeconds": 79200}],
+     "exactCMilli": 4442.450341, "expectedCMilli": 4442},
+    {"name": "zero-weight samples are ignored", "activationEnergyJPerMol": 83144,
+     "samples": [{"tempCMilli": 30000, "weightSeconds": 0}, {"tempCMilli": 5000, "weightSeconds": 600}],
+     "exactCMilli": 5000.000000, "expectedCMilli": 5000}
+  ]
+}

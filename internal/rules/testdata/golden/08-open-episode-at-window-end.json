@@ -1,0 +1,21 @@
+{
+  "description": "The window ends while the temperature is still high. The last reading is 5 min before the end (within the gap threshold), so the open episode runs to the window end: 35 min, breached.",
+  "limits": {"minCMilli": 2000, "maxCMilli": 8000, "maxExcursionMin": 30, "maxCumulativeMin": 60, "mktLimitCMilli": 8000, "activationEnergyJPerMol": 83144},
+  "gapThresholdMin": 15, "maxGapSharePermille": 100, "windowStart": "2027-03-04T00:00:00Z", "windowMin": 65,
+  "series": [
+    {"fromMin": 0, "toMin": 25, "everyMin": 5, "tempCMilli": 5000, "firstSeq": 1},
+    {"fromMin": 30, "toMin": 60, "everyMin": 5, "tempCMilli": 9000, "firstSeq": 7}
+  ],
+  "expect": {
+    "readings": 13, "duplicates": 0, "outsideWindow": 0,
+    "episodes": [{"direction": "high", "startMin": 30, "endMin": 65, "durationMin": 35, "maxPossibleMin": 35, "open": true, "firstSeq": 7, "lastSeq": 13, "readings": 7, "peakCMilli": 9000, "doorOpenReadings": 0}],
+    "gaps": [],
+    "results": [
+      {"ruleId": "R-THR", "result": "breached", "reason": "reading_out_of_range", "outOfRangeReadings": 7, "episodes": [0]},
+      {"ruleId": "R-EXC-DUR-30", "result": "breached", "reason": "episode_over_limit", "limitMin": 30, "observedMin": 35, "episodes": [0]},
+      {"ruleId": "R-EXC-CUM-60", "result": "within_limit", "limitMin": 60, "observedMin": 35, "gapMin": 0},
+      {"ruleId": "R-GAP-15", "result": "within_limit", "limitMin": 15, "observedMin": 0},
+      {"ruleId": "R-MKT", "result": "within_limit", "mkt": {"limitCMilli": 8000, "valueCMilli": 7388, "activationEnergyJPerMol": 83144, "coveredMin": 65, "gapMin": 0, "gapSharePermille": 0, "maxGapSharePermille": 100}}
+    ]
+  }
+}
