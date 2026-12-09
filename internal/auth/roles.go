@@ -40,12 +40,19 @@ const (
 	PermShipmentsRead  Permission = "shipments:read"
 	PermShipmentsWrite Permission = "shipments:write"
 	PermShipmentsClose Permission = "shipments:close"
+	// Alerts: everyone who watches shipments reads them; dispatchers, site
+	// managers and quality reviewers acknowledge ("someone is on it");
+	// only site managers and quality reviewers resolve.
+	PermAlertsRead        Permission = "alerts:read"
+	PermAlertsAcknowledge Permission = "alerts:acknowledge"
+	PermAlertsResolve     Permission = "alerts:resolve"
 )
 
 // Permissions lists every permission in a stable order.
 var Permissions = []Permission{
 	PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite,
 	PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsWrite, PermShipmentsClose,
+	PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve,
 }
 
 // matrix maps each permission to the roles that hold it. Anything not
@@ -61,6 +68,10 @@ var matrix = map[Permission][]Role{
 	PermShipmentsRead:  {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor},
 	PermShipmentsWrite: {RoleDispatcher},
 	PermShipmentsClose: {RoleQualityReviewer},
+
+	PermAlertsRead:        {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor},
+	PermAlertsAcknowledge: {RoleDispatcher, RoleQualityReviewer, RoleSiteManager},
+	PermAlertsResolve:     {RoleQualityReviewer, RoleSiteManager},
 }
 
 // Allows reports whether any of roles grants perm.

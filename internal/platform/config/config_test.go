@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg != Defaults() {
+	if !reflect.DeepEqual(cfg, Defaults()) {
 		t.Fatalf("got %+v, want defaults %+v", cfg, Defaults())
 	}
 	if !strings.HasPrefix(cfg.HTTPAddr, "127.0.0.1:") {
@@ -57,8 +58,13 @@ func TestLoadOverrides(t *testing.T) {
 		EvalIdleTimeout:      15 * time.Minute,
 		EvalExpectedInterval: time.Minute,
 		EvalBatch:            200,
+
+		AlertInterval:      5 * time.Second,
+		AlertBatch:         100,
+		AlertEscalateAfter: []time.Duration{15 * time.Minute, time.Hour},
+		Notify:             "log",
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
 	}
 }
@@ -68,7 +74,7 @@ func TestLoadTreatsEmptyAsUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg != Defaults() {
+	if !reflect.DeepEqual(cfg, Defaults()) {
 		t.Fatalf("got %+v, want defaults", cfg)
 	}
 }
@@ -276,5 +282,45 @@ func TestLoadEval(t *testing.T) {
 		if _, err := Load(env(vars)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestLoadAlerter(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"COLDTRACE_ALERT_INTERVAL":       "2s",
+		"COLDTRACE_ALERT_BATCH":          "50",
+		"COLDTRACE_ALERT_ESCALATE_AFTER": "10m, 45m",
+		"COLDTRACE_NOTIFY":               "mailbox",
+		"COLDTRACE_NOTIFY_MAILBOX_DIR":   "/tmp/coldtrace-mail",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AlertInterval != 2*time.Second || cfg.AlertBatch != 50 || cfg.Notify != "mailbox" || cfg.NotifyMailboxDir != "/tmp/coldtrace-mail" ||
+		!reflect.DeepEqual(cfg.AlertEscalateAfter, []time.Duration{10 * time.Minute, 45 * time.Minute}) {
+		t.Fatalf("got %+v", cfg)
+	}
+
+	cfg, err = Load(env(map[string]string{"COLDTRACE_ALERT_ESCALATE_AFTER": "off"}))
+	if err != nil || cfg.AlertEscalateAfter != nil {
+		t.Fatalf("off: %v, %v", cfg.AlertEscalateAfter, err)
+	}
+
+	_, err = Load(env(map[string]string{
+		"COLDTRACE_ALERT_INTERVAL":       "1h",
+		"COLDTRACE_ALERT_BATCH":          "0",
+		"COLDTRACE_ALERT_ESCALATE_AFTER": "15m,soon",
+		"COLDTRACE_NOTIFY":               "sms",
+	}))
+	if err == nil {
+		t.Fatal("invalid alerter settings accepted")
+	}
+	for _, name := range []string{"COLDTRACE_ALERT_INTERVAL", "COLDTRACE_ALERT_BATCH", "COLDTRACE_ALERT_ESCALATE_AFTER", "COLDTRACE_NOTIFY"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not mention %s: %v", name, err)
+		}
+	}
+	if _, err := Load(env(map[string]string{"COLDTRACE_NOTIFY": "mailbox"})); err == nil || !strings.Contains(err.Error(), "COLDTRACE_NOTIFY_MAILBOX_DIR") {
+		t.Fatalf("mailbox without a directory: %v", err)
 	}
 }

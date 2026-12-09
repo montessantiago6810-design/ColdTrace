@@ -9,11 +9,14 @@ import (
 // the matrix has to change this table (and docs/security/role-matrix.md).
 func TestRoleMatrix(t *testing.T) {
 	want := map[Role][]Permission{
-		RoleDispatcher:      {PermOrgRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermShipmentsWrite},
-		RoleQualityReviewer: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsClose},
-		RoleSiteManager:     {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead},
-		RoleAuditor:         {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead},
-		RoleDeviceAdmin:     {PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite},
+		RoleDispatcher: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermShipmentsWrite,
+			PermAlertsRead, PermAlertsAcknowledge},
+		RoleQualityReviewer: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsClose,
+			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve},
+		RoleSiteManager: {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead,
+			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve},
+		RoleAuditor:     {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermAlertsRead},
+		RoleDeviceAdmin: {PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite},
 	}
 	for _, r := range Roles {
 		for _, p := range Permissions {
@@ -35,7 +38,7 @@ func TestRoleMatrix(t *testing.T) {
 
 func TestPermissionsFor(t *testing.T) {
 	got := PermissionsFor([]Role{RoleAuditor})
-	if !slices.Equal(got, []Permission{PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead}) {
+	if !slices.Equal(got, []Permission{PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermAlertsRead}) {
 		t.Fatalf("got %v", got)
 	}
 }

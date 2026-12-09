@@ -17,6 +17,9 @@ matrix fails that test until both are updated.
 | `shipments:read` — shipments, legs, pinned profile, history, sensor assignments, readings | ✅ | ✅ | ✅ | ✅ | — |
 | `shipments:write` — create, start, deliver and cancel shipments; assign sensors and end assignments | ✅ | — | — | — | — |
 | `shipments:close` — close delivered shipments | — | ✅ | — | — | — |
+| `alerts:read` — alerts, their history and escalation level | ✅ | ✅ | ✅ | ✅ | — |
+| `alerts:acknowledge` — acknowledge an open alert (stops escalation) | ✅ | ✅ | ✅ | — | — |
+| `alerts:resolve` — resolve an alert with a note | — | ✅ | ✅ | — | — |
 
 ## Routes
 
@@ -42,6 +45,10 @@ matrix fails that test until both are updated.
 | `GET /api/v1/orgs/{org}/shipments/{id}/readings?resolution=&from=&to=` | session + membership + `shipments:read` |
 | `POST /api/v1/orgs/{org}/shipments/{id}/assignments` | session + CSRF + membership + `shipments:write` |
 | `POST /api/v1/orgs/{org}/shipments/{id}/assignments/{assignment}/end` | session + CSRF + membership + `shipments:write` |
+| `GET /api/v1/orgs/{org}/alerts?status=&shipmentId=&limit=&cursor=` | session + membership + `alerts:read` |
+| `GET /api/v1/orgs/{org}/alerts/{id}` | session + membership + `alerts:read` |
+| `POST /api/v1/orgs/{org}/alerts/{id}/acknowledge` | session + CSRF + membership + `alerts:acknowledge` |
+| `POST /api/v1/orgs/{org}/alerts/{id}/resolve` | session + CSRF + membership + `alerts:resolve` |
 
 ## Answers
 
@@ -51,7 +58,7 @@ matrix fails that test until both are updated.
 | State-changing request without the session's `X-CSRF-Token` | 403 | `csrf_failed` |
 | Not a member of `{org}`, or `{org}` does not exist | 404 | `not_found` |
 | Member without the permission | 403 | `forbidden` |
-| Device, profile or shipment of another organization, or a malformed ID | 404 | `not_found` |
+| Device, profile, shipment or alert of another organization, or a malformed ID | 404 | `not_found` |
 | Shipment on a profile of another organization | 422 | `validation_failed` (`profileId`) |
 | Lifecycle action from a status that does not allow it (skipped step, final status) | 409 | `invalid_transition` + `current` |
 | `version` / `baseVersion` older than the stored one (another tab changed it) | 409 | `stale_version` + `current` |

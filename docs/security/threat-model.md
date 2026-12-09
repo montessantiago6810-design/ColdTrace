@@ -62,6 +62,9 @@ flowchart LR
 | T17 | A captured backfill request is replayed | The timestamp must be within 5 minutes; inside the window a replay only produces duplicates, which the unique key drops | `TestBackfillAfterOutage`, `TestSignatureAccepted` |
 | T18 | A gateway writes readings for another organization's devices | The organization comes from the signing gateway; readings of devices that are not active in it are refused per reading, and the write joins on org + active device again | `TestBackfillRejectsReadingsOneByOne`, `TestBackfillStoreOnPostgres`, live check |
 | T19 | Backfill floods the database | 256 KiB / 1,000 readings per batch, at most 4 batches written at once per instance, the rest get `503 busy` | `TestBackfillBackpressure`, `TestBackfillRequestShape` |
+| T20 | Someone silences or closes another organization's alert, or one they may not act on | Alert routes are org-scoped (404 outside the organization); acknowledge and resolve need their own permissions; resolutions need a note and are final (`alerts_guard`); every action is in the append-only `alert_events` history | `TestAlertsAreOrgScoped`, `TestAlertAcknowledgeAndResolve`, `TestAlertAcknowledgmentOnPostgres` |
+| T21 | A crafted shipment reference or display name injects mail headers into notifications | Header values have line breaks replaced; addresses are formatted by `net/mail`; notifications go to members of the event's organization only | `TestMessageHeadersStaySingleLine`, `TestAlertRelayOnPostgres` |
+| T22 | Repeated or racing alerters spam people with escalations | One escalation per alert and level (unique index, row lock); acknowledged alerts stop escalating and pending escalation mails are dropped | `TestAlertEscalationOnPostgres`, `TestRelay` |
 
 ## Accepted risks and open items
 

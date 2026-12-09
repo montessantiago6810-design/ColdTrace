@@ -74,7 +74,7 @@ flowchart LR
 
 ```text
 coldtrace/
-├── cmd/                   # api, ingestor, evaluator, worker, simulator
+├── cmd/                   # api, ingestor, evaluator, alerter, worker, simulator
 ├── internal/rules/        # pure rule engine with golden tests
 ├── internal/mkt/          # mean kinetic temperature
 ├── internal/domain/       # devices, shipments, profiles, readings, alerts, cases

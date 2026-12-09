@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
+	"github.com/montessantiago6810-design/coldtrace/internal/alerts/alertstest"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth/authtest"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
@@ -38,6 +40,7 @@ type env struct {
 	broker *devicetest.Broker
 	devs   *devicetest.Store
 	ships  *shipmentstest.Store
+	alerts *alertstest.Store
 	orgs   map[string]uuid.UUID
 }
 
@@ -55,7 +58,7 @@ func newEnv(t *testing.T, secure bool) *env {
 	st.AddUser("fran@fresh.test", "Fran", pw, map[string][]auth.Role{"fresh": {auth.RoleDispatcher, auth.RoleQualityReviewer}})
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	br, ds, ss := devicetest.NewBroker(), devicetest.NewStore(), shipmentstest.NewStore()
+	br, ds, ss, as := devicetest.NewBroker(), devicetest.NewStore(), shipmentstest.NewStore(), alertstest.NewStore()
 	h := NewHandler(Options{
 		Logger:       logger,
 		Auth:         auth.NewService(st, auth.DefaultPolicy, authtest.FastParams, nil),
@@ -63,9 +66,10 @@ func newEnv(t *testing.T, secure bool) *env {
 		Members:      fakeMembers{st},
 		Devices:      devices.NewService(ds, br, nil, logger),
 		Shipments:    shipments.NewService(ss, nil),
+		Alerts:       alerts.NewService(as, nil),
 		LoginLimiter: auth.NewLoginLimiter(3, time.Minute, nil),
 	})
-	return &env{h: h, auth: st, broker: br, devs: ds, ships: ss, orgs: orgs}
+	return &env{h: h, auth: st, broker: br, devs: ds, ships: ss, alerts: as, orgs: orgs}
 }
 
 // client is a signed-in caller: its cookie and CSRF token.

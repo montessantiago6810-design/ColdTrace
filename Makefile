@@ -70,6 +70,10 @@ ingest: ## Run the MQTT ingestor (readings -> TimescaleDB)
 evaluate: ## Run the rule evaluator (readings -> evaluations, alerts, outbox)
 	@$(LOAD_ENV) $(GO) run ./cmd/evaluator
 
+.PHONY: alert
+alert: ## Run the alerter (escalate unacknowledged alerts, send notifications from the outbox)
+	@$(LOAD_ENV) $(GO) run ./cmd/alerter
+
 SIM_FLEET   ?= .sim/fleet.json
 SIM_DEVICES ?= 20
 SIM_ARGS    ?= -ticks 120 -duplicates 0.02 -reorder 0.02 -gaps 0.002 -skewed-devices 1

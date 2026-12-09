@@ -26,3 +26,4 @@ build/
 
 # Simulator fleet files (device credentials)
 .sim/
+.mail/

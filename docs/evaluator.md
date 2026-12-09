@@ -102,8 +102,8 @@ only later) and points at the latest evaluation. Time an alert already
 covers never opens a second one.
 
 Alerts stay open when later data shows the excursion or gap was shorter (or
-not there): the evaluation history shows what changed. Acknowledgment and
-escalation come next.
+not there): the evaluation history shows what changed. What people do with
+an alert (acknowledge, resolve) and escalation are in [alerts.md](alerts.md).
 
 ## Tests
 
@@ -125,5 +125,4 @@ escalation come next.
 
 - Each evaluation reads the whole period's readings. That is fine for days
   of one-minute readings per sensor; incremental evaluation is future work.
-- Alerts are not published anywhere yet: the outbox relay and the
-  notification adapter come with acknowledgment and escalation.
+- The outbox is relayed by `cmd/alerter` ([alerts.md](alerts.md)).

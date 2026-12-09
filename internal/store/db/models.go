@@ -34,6 +34,29 @@ type Alert struct {
 	LastEvaluationID  int64
 	OpenedAt          time.Time
 	UpdatedAt         time.Time
+	// Optimistic concurrency for staff actions: +1 on every status change, nothing else changes it.
+	Version int32
+	// Raised by cmd/alerter while nobody acknowledged the alert; never lowered.
+	EscalationLevel int16
+	EscalatedAt     *time.Time
+	AcknowledgedBy  *uuid.UUID
+	AcknowledgedAt  *time.Time
+	AckNote         pgtype.Text
+	ResolvedBy      *uuid.UUID
+	ResolvedAt      *time.Time
+	ResolutionNote  pgtype.Text
+}
+
+type AlertEvent struct {
+	ID      int64
+	OrgID   uuid.UUID
+	AlertID uuid.UUID
+	Type    string
+	Version int32
+	Level   pgtype.Int2
+	Actor   *uuid.UUID
+	Note    pgtype.Text
+	At      time.Time
 }
 
 type Device struct {

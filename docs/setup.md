@@ -2,8 +2,8 @@
 
 This guide covers what exists today: the Go API and migration tool, the
 SvelteKit dashboard, the Compose stack (TimescaleDB and Mosquitto), the
-MQTT ingestor, the fleet simulator and the rule evaluator. The job worker is
-added in a later milestone.
+MQTT ingestor, the fleet simulator, the rule evaluator and the alerter. The
+job worker is added in a later milestone.
 
 ## Prerequisites
 
@@ -158,6 +158,7 @@ Run `make help` for the full list.
 | `make api` / `make web` | Run only the API / only the dashboard |
 | `make ingest` | Run the MQTT ingestor |
 | `make evaluate` | Run the rule evaluator ([evaluator.md](evaluator.md)); `go run ./cmd/evaluator -once` makes one pass |
+| `make alert` | Run the alerter ([alerts.md](alerts.md)): escalation timers and notifications; `go run ./cmd/alerter -once` makes one pass |
 | `make sim-register` / `make simulate` | Register simulated sensors / publish simulated readings (`SIM_DEVICES`, `SIM_ARGS`) |
 | `make check` | `vet`, `lint`, `test`, `sqlc-check`, `web-check`, `web-test` |
 | `make test-race` | Go unit tests with the race detector |
@@ -210,6 +211,11 @@ unset.
 | `COLDTRACE_EVAL_IDLE_TIMEOUT` | `15m` | A sensor silent this long no longer holds the watermark back (≥ allowed lateness, ≤ 7 days) |
 | `COLDTRACE_EVAL_EXPECTED_INTERVAL` | `1m` | Sensor reporting interval, whole minutes; gap threshold = 3 × this |
 | `COLDTRACE_EVAL_BATCH` | `200` | Most assignments per pass, 1–10000 |
+| `COLDTRACE_ALERT_INTERVAL` | `5s` | `cmd/alerter`: pause between passes, 100ms–10m |
+| `COLDTRACE_ALERT_BATCH` | `100` | Most alerts escalated and outbox events relayed per pass, 1–1000 |
+| `COLDTRACE_ALERT_ESCALATE_AFTER` | `15m,1h` | Time since an alert opened at which it reaches escalation levels 1 and 2 if nobody acknowledged it; at most 2 steps, whole minutes, increasing, 1m–7 days; `off` disables escalation |
+| `COLDTRACE_NOTIFY` | `log` | Notification adapter: `log` (one log line, no addresses) or `mailbox` (email sandbox) |
+| `COLDTRACE_NOTIFY_MAILBOX_DIR` | none | With `mailbox`: directory (created 0700) that receives one `<event id>.eml` file per notification |
 
 Invalid values stop the binary at start-up with one line per problem. The
 database URL and passwords are never written to logs or error messages.
@@ -263,6 +269,7 @@ flowchart LR
         MIG[cmd/migrate]
         ING[cmd/ingestor]
         EV[cmd/evaluator]
+        AL[cmd/alerter]
         SIM[cmd/simulator]
     end
     subgraph compose[Docker Compose]
@@ -278,6 +285,8 @@ flowchart LR
     MQ -- readings, QoS 1 --> ING
     ING -- COPY + ON CONFLICT DO NOTHING,<br/>then PUBACK --> DB
     EV -- readings up to the watermark → rule engine;<br/>evaluations, alerts, outbox events --> DB
+    API -- acknowledge / resolve alerts --> DB
+    AL -- escalation timers; outbox → notifications<br/>(log or .eml sandbox) --> DB
 ```
 
 The target architecture, with the evaluator and worker, is in the

@@ -59,6 +59,17 @@ type Config struct {
 	EvalIdleTimeout      time.Duration
 	EvalExpectedInterval time.Duration
 	EvalBatch            int
+
+	// Alerter settings (cmd/alerter; see alerts.EscalationPolicy).
+	AlertInterval time.Duration
+	AlertBatch    int
+	// AlertEscalateAfter is the time since an alert opened at which it
+	// reaches each escalation level (empty: never escalate).
+	AlertEscalateAfter []time.Duration
+	// Notify is "log" (default) or "mailbox" (email sandbox files in
+	// NotifyMailboxDir).
+	Notify           string
+	NotifyMailboxDir string
 }
 
 // RequireIngest reports what cmd/ingestor needs and is missing.
@@ -105,6 +116,11 @@ func Defaults() Config {
 		EvalIdleTimeout:      15 * time.Minute,
 		EvalExpectedInterval: time.Minute,
 		EvalBatch:            200,
+
+		AlertInterval:      5 * time.Second,
+		AlertBatch:         100,
+		AlertEscalateAfter: []time.Duration{15 * time.Minute, time.Hour},
+		Notify:             "log",
 	}
 }
 
@@ -178,6 +194,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	errs = append(errs, loadMQTT(lookup, &cfg)...)
 	errs = append(errs, loadIngest(lookup, &cfg)...)
 	errs = append(errs, loadEval(lookup, &cfg)...)
+	errs = append(errs, loadAlerts(lookup, &cfg)...)
 
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
@@ -332,6 +349,63 @@ func loadEval(lookup LookupFunc, cfg *Config) []error {
 		} else {
 			cfg.EvalBatch = n
 		}
+	}
+	return errs
+}
+
+func loadAlerts(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	if v, ok := get(lookup, "COLDTRACE_ALERT_INTERVAL"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 100*time.Millisecond || d > 10*time.Minute {
+			errs = append(errs, fmt.Errorf("COLDTRACE_ALERT_INTERVAL: must be a duration between 100ms and 10m0s, got %q", v))
+		} else {
+			cfg.AlertInterval = d
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_ALERT_BATCH"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			errs = append(errs, fmt.Errorf("COLDTRACE_ALERT_BATCH: must be an integer between 1 and 1000, got %q", v))
+		} else {
+			cfg.AlertBatch = n
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_ALERT_ESCALATE_AFTER"); ok {
+		// Checked further by alerts.EscalationPolicy.Validate in cmd/alerter.
+		if v == "off" {
+			cfg.AlertEscalateAfter = nil
+		} else {
+			var steps []time.Duration
+			bad := false
+			for _, part := range strings.Split(v, ",") {
+				d, err := time.ParseDuration(strings.TrimSpace(part))
+				if err != nil {
+					bad = true
+					break
+				}
+				steps = append(steps, d)
+			}
+			if bad {
+				errs = append(errs, fmt.Errorf("COLDTRACE_ALERT_ESCALATE_AFTER: must be \"off\" or comma-separated durations such as 15m,1h, got %q", v))
+			} else {
+				cfg.AlertEscalateAfter = steps
+			}
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_NOTIFY"); ok {
+		switch v {
+		case "log", "mailbox":
+			cfg.Notify = v
+		default:
+			errs = append(errs, fmt.Errorf("COLDTRACE_NOTIFY: must be log or mailbox, got %q", v))
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_NOTIFY_MAILBOX_DIR"); ok {
+		cfg.NotifyMailboxDir = v
+	}
+	if cfg.Notify == "mailbox" && cfg.NotifyMailboxDir == "" {
+		errs = append(errs, errors.New("COLDTRACE_NOTIFY_MAILBOX_DIR: required when COLDTRACE_NOTIFY=mailbox"))
 	}
 	return errs
 }
