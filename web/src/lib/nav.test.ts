@@ -18,13 +18,14 @@ describe('visibleNav', () => {
 	});
 
 	it('filters by role', () => {
-		expect(hrefs(user(['dispatcher']))).toEqual(['/', '/shipments']);
-		expect(hrefs(user(['auditor']))).toEqual(['/', '/shipments', '/cases']);
+		expect(hrefs(user(['dispatcher']))).toEqual(['/', '/board', '/shipments']);
+		expect(hrefs(user(['auditor']))).toEqual(['/', '/board', '/shipments', '/cases']);
+		expect(hrefs(user(['site_manager']))).toEqual(['/', '/board', '/shipments', '/cases']);
 		expect(hrefs(user(['device_admin']))).toEqual(['/', '/devices']);
 	});
 
 	it('combines roles without duplicates', () => {
-		expect(hrefs(user(['quality_reviewer', 'device_admin']))).toEqual(['/', '/shipments', '/cases', '/devices']);
+		expect(hrefs(user(['quality_reviewer', 'device_admin']))).toEqual(['/', '/board', '/shipments', '/cases', '/devices']);
 	});
 
 	it('keeps hrefs unique', () => {

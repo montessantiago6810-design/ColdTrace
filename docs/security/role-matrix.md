@@ -20,6 +20,8 @@ matrix fails that test until both are updated.
 | `alerts:read` — alerts, their history and escalation level | ✅ | ✅ | ✅ | ✅ | — |
 | `alerts:acknowledge` — acknowledge an open alert (stops escalation) | ✅ | ✅ | ✅ | — | — |
 | `alerts:resolve` — resolve an alert with a note | — | ✅ | ✅ | — | — |
+| `cases:read` — case files and their evidence snapshots | — | ✅ | ✅ | ✅ | — |
+| `cases:create` — open a case (freezes the shipment's evidence) | — | ✅ | ✅ | — | — |
 
 ## Routes
 
@@ -49,6 +51,11 @@ matrix fails that test until both are updated.
 | `GET /api/v1/orgs/{org}/alerts/{id}` | session + membership + `alerts:read` |
 | `POST /api/v1/orgs/{org}/alerts/{id}/acknowledge` | session + CSRF + membership + `alerts:acknowledge` |
 | `POST /api/v1/orgs/{org}/alerts/{id}/resolve` | session + CSRF + membership + `alerts:resolve` |
+| `GET /api/v1/orgs/{org}/board` | session + membership + `shipments:read` |
+| `GET /api/v1/orgs/{org}/stream` (Server-Sent Events) | session + membership + `shipments:read`, re-checked every heartbeat |
+| `GET /api/v1/orgs/{org}/cases?shipmentId=&limit=` | session + membership + `cases:read` |
+| `GET /api/v1/orgs/{org}/cases/{id}` · `/snapshot` | session + membership + `cases:read` |
+| `POST /api/v1/orgs/{org}/cases` | session + CSRF + membership + `cases:create` |
 
 ## Answers
 
@@ -66,6 +73,8 @@ matrix fails that test until both are updated.
 | Sensor already assigned during part of the period (any shipment of the organization) | 409 | `assignment_overlap` + `conflicts` |
 | Assignment to a delivered, closed or canceled shipment | 409 | `shipment_not_assignable` |
 | Ending an assignment that already ended or was withdrawn | 409 | `assignment_ended` |
+| Case for an alert that already has one | 409 | `case_exists` + `caseId` |
+| Case for a shipment or alert of another organization (or an alert of another shipment) | 422 | `validation_failed` (`shipmentId` / `alertId`) |
 
 Non-members and unknown organizations get the same answer, so organization
 slugs cannot be probed. Device, profile and shipment lookups always filter by

@@ -59,6 +59,24 @@ type AlertEvent struct {
 	At      time.Time
 }
 
+// Incident case files with a frozen, hashed evidence snapshot (internal/cases).
+type Case struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	Number         int32
+	ShipmentID     uuid.UUID
+	AlertID        *uuid.UUID
+	Title          string
+	Note           pgtype.Text
+	SnapshotFormat string
+	// Exact JSON bytes of the evidence snapshot; hashed as stored, never re-encoded.
+	Snapshot       []byte
+	SnapshotSha256 string
+	Readings       int32
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
 type Device struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID

@@ -9,8 +9,9 @@ export interface NavItem {
 
 export const navItems: readonly NavItem[] = [
 	{ href: '/', label: 'Overview', roles: [] },
+	{ href: '/board', label: 'Board', roles: ['dispatcher', 'quality_reviewer', 'site_manager', 'auditor'] },
 	{ href: '/shipments', label: 'Shipments', roles: ['dispatcher', 'quality_reviewer', 'site_manager', 'auditor'] },
-	{ href: '/cases', label: 'Cases', roles: ['quality_reviewer', 'auditor'] },
+	{ href: '/cases', label: 'Cases', roles: ['quality_reviewer', 'site_manager', 'auditor'] },
 	{ href: '/devices', label: 'Devices', roles: ['device_admin'] }
 ];
 

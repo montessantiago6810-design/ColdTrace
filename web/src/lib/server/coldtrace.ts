@@ -165,3 +165,49 @@ export async function signIn(
 	}
 	return { ok: true, credentials: { token, csrf }, session: res.data, expiresAt };
 }
+
+export type StreamResult = { ok: true; response: Response } | { ok: false; status: number };
+
+/**
+ * Opens a Server-Sent Events stream on the API with the dashboard's
+ * credentials. The returned response body is passed to the browser as it
+ * is; aborting `signal` (the browser went away) closes the upstream stream.
+ */
+export async function openApiStream(
+	fetchFn: typeof fetch,
+	baseUrl: string,
+	path: string,
+	auth: Credentials,
+	signal: AbortSignal
+): Promise<StreamResult> {
+	const headers = new Headers({ accept: 'text/event-stream' });
+	headers.set('cookie', apiCookieNames.map((n) => `${n}=${auth.token}`).join('; '));
+	let response: Response;
+	try {
+		response = await fetchFn(baseUrl + path, { headers, redirect: 'manual', signal });
+	} catch {
+		return { ok: false, status: 503 };
+	}
+	const type = response.headers.get('content-type') ?? '';
+	if (!response.ok || !type.startsWith('text/event-stream') || response.body === null) {
+		await response.body?.cancel().catch(() => {});
+		return { ok: false, status: response.ok ? 502 : response.status };
+	}
+	return { ok: true, response };
+}
+
+/** Downloads a file from the API with the dashboard's credentials, body untouched. */
+export async function openApiDownload(fetchFn: typeof fetch, baseUrl: string, path: string, auth: Credentials): Promise<StreamResult> {
+	const headers = new Headers({ cookie: apiCookieNames.map((n) => `${n}=${auth.token}`).join('; ') });
+	let response: Response;
+	try {
+		response = await fetchFn(baseUrl + path, { headers, redirect: 'manual', signal: AbortSignal.timeout(30000) });
+	} catch {
+		return { ok: false, status: 503 };
+	}
+	if (!response.ok || response.body === null) {
+		await response.body?.cancel().catch(() => {});
+		return { ok: false, status: response.status };
+	}
+	return { ok: true, response };
+}

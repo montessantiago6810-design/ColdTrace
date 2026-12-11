@@ -9,8 +9,11 @@ import (
 
 	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
+	"github.com/montessantiago6810-design/coldtrace/internal/board"
+	"github.com/montessantiago6810-design/coldtrace/internal/cases"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
+	"github.com/montessantiago6810-design/coldtrace/internal/live"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/httpx"
 	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
 )
@@ -30,6 +33,18 @@ type Options struct {
 	Shipments *shipments.Service
 	// Alerts enables the alert list, detail, acknowledge and resolve routes.
 	Alerts *alerts.Service
+	// Cases enables the case file routes.
+	Cases *cases.Service
+	// Board enables GET /board; BoardPolicy defaults to board.DefaultPolicy.
+	Board       BoardSource
+	BoardPolicy board.Policy
+	// Live enables GET /stream (Server-Sent Events). StreamHeartbeat and
+	// StreamMaxAge default to DefaultStreamHeartbeat/DefaultStreamMaxAge;
+	// closing StreamsDone ends every open stream (server shutdown).
+	Live            *live.Hub
+	StreamHeartbeat time.Duration
+	StreamMaxAge    time.Duration
+	StreamsDone     <-chan struct{}
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
 
@@ -80,6 +95,10 @@ func NewHandler(opts Options) http.Handler {
 }
 
 func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logger) {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
 	limiter := opts.LoginLimiter
 	if limiter == nil {
 		limiter = auth.NewLoginLimiter(10, 15*time.Minute, nil)
@@ -134,5 +153,31 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("GET /api/v1/orgs/{org}/alerts/{id}", org(auth.PermAlertsRead, ah.get))
 		mux.Handle("POST /api/v1/orgs/{org}/alerts/{id}/acknowledge", org(auth.PermAlertsAcknowledge, ah.action(alerts.ActionAcknowledge)))
 		mux.Handle("POST /api/v1/orgs/{org}/alerts/{id}/resolve", org(auth.PermAlertsResolve, ah.action(alerts.ActionResolve)))
+	}
+
+	if opts.Board != nil {
+		policy := opts.BoardPolicy
+		if policy.FreshWithin <= 0 || policy.StaleAfter < policy.FreshWithin {
+			policy = board.DefaultPolicy
+		}
+		bh := &boardHandlers{src: opts.Board, policy: policy, now: now, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/board", org(auth.PermShipmentsRead, bh.get))
+	}
+
+	if opts.Live != nil {
+		heartbeat, maxAge := streamSettings(opts)
+		sh := &streamHandler{
+			hub: opts.Live, auth: opts.Auth, cookie: opts.Cookie, heartbeat: heartbeat, maxAge: maxAge,
+			now: now, logger: logger, done: opts.StreamsDone,
+		}
+		mux.Handle("GET /api/v1/orgs/{org}/stream", org(StreamPermission, sh.serve))
+	}
+
+	if opts.Cases != nil {
+		ch := &caseHandlers{svc: opts.Cases, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/cases", org(auth.PermCasesRead, ch.list))
+		mux.Handle("POST /api/v1/orgs/{org}/cases", org(auth.PermCasesCreate, ch.create))
+		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}", org(auth.PermCasesRead, ch.get))
+		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/snapshot", org(auth.PermCasesRead, ch.snapshot))
 	}
 }

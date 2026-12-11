@@ -16,7 +16,9 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/api"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/broker"
+	"github.com/montessantiago6810-design/coldtrace/internal/cases"
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
+	"github.com/montessantiago6810-design/coldtrace/internal/live"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/config"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/logging"
 	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
@@ -45,7 +47,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	opts := api.Options{Logger: logger, Version: version}
+	// Closed when shutdown starts, so open SSE streams end instead of
+	// keeping http.Server.Shutdown waiting.
+	streamsDone := make(chan struct{})
+	opts := api.Options{Logger: logger, Version: version, StreamsDone: streamsDone}
 	if cfg.DatabaseURL == "" {
 		logger.Warn("COLDTRACE_DATABASE_URL not set: serving the health check only")
 	} else {
@@ -68,6 +73,13 @@ func run() error {
 		opts.Shipments = shipments.NewService(store.NewShipmentStore(pool), nil)
 		opts.Backfill = store.NewBackfillStore(pool)
 		opts.Alerts = alerts.NewService(store.NewAlertStore(pool), nil)
+		opts.Cases = cases.NewService(store.NewCaseStore(pool), nil)
+		opts.Board = store.NewBoardStore(pool)
+
+		hub := live.NewHub(0)
+		opts.Live = hub
+		listener := store.NewLiveListener(pool, hub, logger)
+		go func() { _ = listener.Run(ctx) }()
 	}
 
 	srv := &http.Server{
@@ -81,6 +93,7 @@ func run() error {
 		// No WriteTimeout: the SSE stream is long-lived. Handlers set their
 		// own deadlines through http.ResponseController.
 	}
+	srv.RegisterOnShutdown(func() { close(streamsDone) })
 
 	serveErr := make(chan error, 1)
 	go func() {

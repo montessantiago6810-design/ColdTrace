@@ -298,3 +298,168 @@ tr td form {
 	display: flex;
 	gap: 1rem;
 }
+
+.live {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.5rem;
+}
+
+.live .dot {
+	display: inline-block;
+	width: 0.6rem;
+	height: 0.6rem;
+	border-radius: 50%;
+	background: var(--ct-muted);
+}
+
+.live-live .dot {
+	background: var(--ct-ok);
+}
+
+.live-reconnecting .dot,
+.live-unavailable .dot,
+.live-signed_out .dot {
+	background: var(--ct-alert);
+}
+
+.board {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+	gap: 0.75rem;
+}
+
+.board-card {
+	background: var(--ct-surface);
+	border: 1px solid var(--ct-border);
+	border-left: 6px solid var(--ct-border);
+	border-radius: 6px;
+	padding: 0.75rem 1rem;
+}
+
+.board-card p {
+	margin: 0.25rem 0;
+}
+
+.urgency-critical {
+	border-left-color: var(--ct-alert);
+}
+
+.urgency-warning {
+	border-left-color: #b25e09;
+}
+
+.urgency-watch {
+	border-left-color: var(--ct-brand);
+}
+
+.board-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.badge {
+	font-size: 0.85rem;
+	padding: 0.05rem 0.5rem;
+	border-radius: 1rem;
+	border: 1px solid currentColor;
+}
+
+.fresh-fresh {
+	color: var(--ct-ok);
+}
+
+.fresh-delayed {
+	color: #8a4a06;
+}
+
+.fresh-stale,
+.fresh-no_data,
+.fresh-no_sensor {
+	color: var(--ct-alert);
+	font-weight: 600;
+}
+
+.muted {
+	color: var(--ct-muted);
+}
+
+.reasons {
+	margin: 0.25rem 0;
+	padding-left: 1.1rem;
+}
+
+.counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+}
+
+.count-alert {
+	color: var(--ct-alert);
+	font-weight: 600;
+}
+
+.verified {
+	color: var(--ct-ok);
+	font-weight: 600;
+}
+
+.not-verified {
+	color: var(--ct-alert);
+	font-weight: 600;
+}
+
+.hash {
+	word-break: break-all;
+}
+
+.case-chart .band {
+	fill: #1d6b3a;
+	fill-opacity: 0.1;
+}
+
+.case-chart .gap {
+	fill: url(#gap-hatch);
+}
+
+.case-chart .door {
+	fill: #8a4a06;
+}
+
+.case-chart .episode-high,
+.case-chart .episode-low {
+	fill: var(--ct-alert);
+}
+
+.case-chart .episode-low {
+	fill: #1f4e9c;
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem;
+	padding: 0;
+	list-style: none;
+	font-size: 0.9rem;
+}
+
+.legend .swatch {
+	display: inline-block;
+	width: 1rem;
+	height: 0.6rem;
+	margin-right: 0.3rem;
+	vertical-align: middle;
+}
+
+.range-above,
+.range-below {
+	color: var(--ct-alert);
+	font-weight: 600;
+}

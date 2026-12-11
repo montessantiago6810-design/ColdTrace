@@ -13,7 +13,12 @@ export const permissions = [
 	'profiles:write',
 	'shipments:read',
 	'shipments:write',
-	'shipments:close'
+	'shipments:close',
+	'alerts:read',
+	'alerts:acknowledge',
+	'alerts:resolve',
+	'cases:read',
+	'cases:create'
 ] as const;
 
 export type Permission = (typeof permissions)[number];

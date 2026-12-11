@@ -76,6 +76,22 @@ func (s *Store) Disable(email string) {
 	s.users[email] = u
 }
 
+// SetRoles replaces a user's roles in one organization; no roles removes
+// the membership.
+func (s *Store) SetRoles(email, slug string, roles []auth.Role) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[auth.NormalizeEmail(email)]
+	if s.members[u.ID] == nil {
+		s.members[u.ID] = map[string][]auth.Role{}
+	}
+	if len(roles) == 0 {
+		delete(s.members[u.ID], slug)
+		return
+	}
+	s.members[u.ID][slug] = roles
+}
+
 // SessionCount returns the number of stored sessions.
 func (s *Store) SessionCount() int {
 	s.mu.Lock()
