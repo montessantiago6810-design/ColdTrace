@@ -187,7 +187,7 @@ func TestSessionEndpoint(t *testing.T) {
 		t.Fatalf("body %+v", body)
 	}
 	m := body.Memberships[0]
-	if m.OrgSlug != "nordic" || len(m.Permissions) != 4 {
+	if m.OrgSlug != "nordic" || len(m.Permissions) != 5 {
 		t.Fatalf("membership %+v", m)
 	}
 	if rr.Header().Get("Cache-Control") != "no-store" {

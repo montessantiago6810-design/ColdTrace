@@ -121,6 +121,7 @@ func (s *EvaluationStore) Step(ctx context.Context, assignmentID uuid.UUID, now 
 				return fmt.Errorf("newest reading: %w", err)
 			}
 			wm := p.Watermark(now, utcPtr(newest), st.watermark)
+			res.Watermark = &wm
 			if start, end, ok := evaluator.Window(st.period, wm); ok {
 				if err := s.evaluate(ctx, tx, st, now, p, start, end, wm, now, false, &res); err != nil {
 					return err

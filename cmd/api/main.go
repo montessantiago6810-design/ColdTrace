@@ -21,6 +21,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/live"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/config"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/logging"
+	"github.com/montessantiago6810-design/coldtrace/internal/platform/telemetry"
 	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
 	"github.com/montessantiago6810-design/coldtrace/internal/store"
 )
@@ -46,6 +47,12 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTelemetry, err := telemetry.Setup(ctx, telemetry.Config{Exporter: cfg.Telemetry, Service: "api", Env: cfg.Env})
+	if err != nil {
+		return err
+	}
+	defer shutdownTelemetry.Close(logger)
 
 	// Closed when shutdown starts, so open SSE streams end instead of
 	// keeping http.Server.Shutdown waiting.
@@ -75,6 +82,7 @@ func run() error {
 		opts.Alerts = alerts.NewService(store.NewAlertStore(pool), nil)
 		opts.Cases = cases.NewService(store.NewCaseStore(pool), nil)
 		opts.Board = store.NewBoardStore(pool)
+		opts.Pipeline = store.NewPipelineStore(pool)
 
 		hub := live.NewHub(0)
 		opts.Live = hub

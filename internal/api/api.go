@@ -14,6 +14,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/devices"
 	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
 	"github.com/montessantiago6810-design/coldtrace/internal/live"
+	"github.com/montessantiago6810-design/coldtrace/internal/pipeline"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/httpx"
 	"github.com/montessantiago6810-design/coldtrace/internal/shipments"
 )
@@ -45,6 +46,10 @@ type Options struct {
 	StreamHeartbeat time.Duration
 	StreamMaxAge    time.Duration
 	StreamsDone     <-chan struct{}
+	// Pipeline enables GET /pipeline and POST /pipeline/jobs/{id}/retry;
+	// PipelinePolicy defaults to pipeline.DefaultPolicy.
+	Pipeline       PipelineSource
+	PipelinePolicy pipeline.Policy
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
 
@@ -171,6 +176,16 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 			now: now, logger: logger, done: opts.StreamsDone,
 		}
 		mux.Handle("GET /api/v1/orgs/{org}/stream", org(StreamPermission, sh.serve))
+	}
+
+	if opts.Pipeline != nil {
+		policy := opts.PipelinePolicy
+		if policy.LiveWindow <= 0 || policy.StaleAfter <= 0 {
+			policy = pipeline.DefaultPolicy
+		}
+		ph := &pipelineHandlers{src: opts.Pipeline, policy: policy, now: now, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/pipeline", org(auth.PermPipelineRead, ph.get))
+		mux.Handle("POST /api/v1/orgs/{org}/pipeline/jobs/{id}/retry", org(auth.PermPipelineManage, ph.retry))
 	}
 
 	if opts.Cases != nil {

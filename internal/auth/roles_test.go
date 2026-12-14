@@ -10,14 +10,14 @@ import (
 func TestRoleMatrix(t *testing.T) {
 	want := map[Role][]Permission{
 		RoleDispatcher: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermShipmentsWrite,
-			PermAlertsRead, PermAlertsAcknowledge},
+			PermAlertsRead, PermAlertsAcknowledge, PermPipelineRead},
 		RoleQualityReviewer: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsClose,
 			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate},
 		RoleSiteManager: {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead,
-			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate},
+			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate, PermPipelineRead, PermPipelineManage},
 		RoleAuditor: {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermAlertsRead,
 			PermCasesRead},
-		RoleDeviceAdmin: {PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite},
+		RoleDeviceAdmin: {PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite, PermPipelineRead},
 	}
 	for _, r := range Roles {
 		for _, p := range Permissions {

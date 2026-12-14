@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
+	"github.com/montessantiago6810-design/coldtrace/internal/jobs"
 )
 
 // OutboxEvent is one unpublished row of outbox_events.
@@ -65,17 +66,15 @@ type Notifier interface {
 // RelayStore is what the relay needs from the database
 // (store.AlertStore).
 type RelayStore interface {
-	// PublishPending locks up to limit unpublished events (oldest first,
-	// skipping rows another relay holds), calls handle for each and marks
-	// published the ones handle accepted, in one transaction. Events
-	// handle refused stay unpublished for the next pass.
-	PublishPending(ctx context.Context, limit int, now time.Time, handle func(context.Context, OutboxEvent) error) (int, error)
 	// Recipients lists the organization's members holding any of roles
 	// (enabled accounts only), ordered by email.
 	Recipients(ctx context.Context, orgID uuid.UUID, roles []auth.Role) ([]Recipient, error)
 	Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error)
 	ShipmentReference(ctx context.Context, orgID, shipmentID uuid.UUID) (string, error)
 }
+
+// JobKindNotify is the job kind that delivers one outbox event.
+const JobKindNotify = "notify"
 
 // Relay turns outbox events into notifications.
 type Relay struct {
@@ -92,26 +91,44 @@ func NewRelay(s RelayStore, n Notifier, logger *slog.Logger) *Relay {
 	return &Relay{store: s, notifier: n, logger: logger}
 }
 
-// RunOnce publishes up to limit pending events and returns how many were
-// published. Errors of single events are joined; those events are retried
-// on the next pass.
-func (r *Relay) RunOnce(ctx context.Context, limit int, now time.Time) (int, error) {
-	var errs []error
-	n, err := r.store.PublishPending(ctx, limit, now, func(ctx context.Context, ev OutboxEvent) error {
-		if err := r.handle(ctx, ev); err != nil {
-			r.logger.Warn("notification failed; will retry", slog.Int64("event_id", ev.ID), slog.String("type", ev.Type), slog.Any("error", err))
-			errs = append(errs, fmt.Errorf("event %d: %w", ev.ID, err))
-			return err
+// Handler returns the job handler for JobKindNotify: the job payload is
+// a copy of the outbox event (store.JobStore.QueueOutbox).
+func (r *Relay) Handler() jobs.Handler {
+	return func(ctx context.Context, j jobs.Job) error {
+		ev, err := EventFromJob(j)
+		if err != nil {
+			return jobs.Permanent(err)
 		}
-		return nil
-	})
-	if err != nil {
-		errs = append(errs, err)
+		return r.Deliver(ctx, ev)
 	}
-	return n, errors.Join(errs...)
 }
 
-func (r *Relay) handle(ctx context.Context, ev OutboxEvent) error {
+type jobEvent struct {
+	EventID       int64           `json:"eventId"`
+	Type          string          `json:"type"`
+	AggregateType string          `json:"aggregateType"`
+	AggregateID   uuid.UUID       `json:"aggregateId"`
+	Payload       json.RawMessage `json:"payload"`
+	CreatedAt     time.Time       `json:"createdAt"`
+}
+
+// EventFromJob decodes the outbox event carried by a notify job.
+func EventFromJob(j jobs.Job) (OutboxEvent, error) {
+	var e jobEvent
+	if err := json.Unmarshal(j.Payload, &e); err != nil {
+		return OutboxEvent{}, fmt.Errorf("decode notify job: %w", err)
+	}
+	if e.EventID <= 0 || e.Type == "" {
+		return OutboxEvent{}, errors.New("decode notify job: event id or type missing")
+	}
+	return OutboxEvent{ID: e.EventID, OrgID: j.OrgID, Type: e.Type, AggregateType: e.AggregateType,
+		AggregateID: e.AggregateID, Payload: e.Payload, CreatedAt: e.CreatedAt.UTC()}, nil
+}
+
+// Deliver sends the notification of one event. Errors that retrying cannot
+// fix (a payload that does not decode, an alert that does not exist) are
+// marked jobs.Permanent; the others (database, notifier) are retried.
+func (r *Relay) Deliver(ctx context.Context, ev OutboxEvent) error {
 	n, ok, err := r.compose(ctx, ev)
 	if err != nil || !ok {
 		return err
@@ -144,9 +161,12 @@ func (r *Relay) compose(ctx context.Context, ev OutboxEvent) (Notification, bool
 	case TypeAlertOpened, TypeAlertEscalated:
 		var p alertPayload
 		if err := json.Unmarshal(ev.Payload, &p); err != nil || p.AlertID == uuid.Nil {
-			return n, false, fmt.Errorf("decode %s payload: %w", ev.Type, errors.Join(err, errors.New("alertId missing")))
+			return n, false, jobs.Permanent(fmt.Errorf("decode %s payload: %w", ev.Type, errors.Join(err, errors.New("alertId missing"))))
 		}
 		a, err := r.store.Get(ctx, ev.OrgID, p.AlertID)
+		if errors.Is(err, ErrNotFound) {
+			return n, false, jobs.Permanent(fmt.Errorf("load alert: %w", err))
+		}
 		if err != nil {
 			return n, false, fmt.Errorf("load alert: %w", err)
 		}
@@ -166,7 +186,7 @@ func (r *Relay) compose(ctx context.Context, ev OutboxEvent) (Notification, bool
 	case TypePostCloseData:
 		var p postClosePayload
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {
-			return n, false, fmt.Errorf("decode %s payload: %w", ev.Type, err)
+			return n, false, jobs.Permanent(fmt.Errorf("decode %s payload: %w", ev.Type, err))
 		}
 		ref, err := r.store.ShipmentReference(ctx, ev.OrgID, p.ShipmentID)
 		if err != nil {

@@ -131,6 +131,37 @@ type EvaluationState struct {
 	CheckedAt         *time.Time
 }
 
+// Readings received per organization and UTC hour, split by what the writer did with them.
+type IngestCounter struct {
+	OrgID      uuid.UUID
+	Hour       time.Time
+	Received   int64
+	Inserted   int64
+	Duplicates int64
+	// Readings for a device that is unknown in the organization or revoked.
+	Dropped int64
+}
+
+// Postgres-backed job queue with retries and dead-lettering (internal/jobs, internal/store/jobs.go).
+type Job struct {
+	ID        int64
+	OrgID     uuid.UUID
+	Kind      string
+	DedupeKey string
+	Payload   []byte
+	Status    string
+	// Attempts started so far; incremented when a worker claims the job.
+	Attempts    int32
+	MaxAttempts int32
+	RunAfter    time.Time
+	LeaseOwner  pgtype.Text
+	LeaseUntil  *time.Time
+	LastError   pgtype.Text
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	FinishedAt  *time.Time
+}
+
 type Membership struct {
 	OrgID  uuid.UUID
 	UserID uuid.UUID

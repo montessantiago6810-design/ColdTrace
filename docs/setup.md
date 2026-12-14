@@ -212,10 +212,12 @@ unset.
 | `COLDTRACE_EVAL_EXPECTED_INTERVAL` | `1m` | Sensor reporting interval, whole minutes; gap threshold = 3 × this |
 | `COLDTRACE_EVAL_BATCH` | `200` | Most assignments per pass, 1–10000 |
 | `COLDTRACE_ALERT_INTERVAL` | `5s` | `cmd/alerter`: pause between passes, 100ms–10m |
-| `COLDTRACE_ALERT_BATCH` | `100` | Most alerts escalated and outbox events relayed per pass, 1–1000 |
+| `COLDTRACE_ALERT_BATCH` | `100` | Most alerts escalated, outbox events queued and notification jobs run per pass, 1–1000 |
 | `COLDTRACE_ALERT_ESCALATE_AFTER` | `15m,1h` | Time since an alert opened at which it reaches escalation levels 1 and 2 if nobody acknowledged it; at most 2 steps, whole minutes, increasing, 1m–7 days; `off` disables escalation |
 | `COLDTRACE_NOTIFY` | `log` | Notification adapter: `log` (one log line, no addresses) or `mailbox` (email sandbox) |
 | `COLDTRACE_NOTIFY_MAILBOX_DIR` | none | With `mailbox`: directory (created 0700) that receives one `<event id>.eml` file per notification |
+| `COLDTRACE_NOTIFY_MAX_ATTEMPTS` | `8` | Delivery attempts of one notification job before it is dead-lettered, 1–20 (backoff 30 s doubling up to 30 min) |
+| `COLDTRACE_OTEL` | `none` | Every binary: `otlp` exports OpenTelemetry metrics (every 15 s) and traces (10 % sampled) over OTLP/HTTP to the collector in the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` variables. See `docs/operations/pipeline-health.md` |
 
 Invalid values stop the binary at start-up with one line per problem. The
 database URL and passwords are never written to logs or error messages.
@@ -286,7 +288,10 @@ flowchart LR
     ING -- COPY + ON CONFLICT DO NOTHING,<br/>then PUBACK --> DB
     EV -- readings up to the watermark → rule engine;<br/>evaluations, alerts, outbox events --> DB
     API -- acknowledge / resolve alerts --> DB
-    AL -- escalation timers; outbox → notifications<br/>(log or .eml sandbox) --> DB
+    AL -- escalation timers; outbox → notify jobs<br/>(retries, dead-letter) → log or .eml sandbox --> DB
+    API -- pipeline health: lag, counters,<br/>jobs, quiet sensors --> DB
+    OTEL[OTLP collector<br/>optional]
+    ING & EV & AL & API -. metrics + traces,<br/>COLDTRACE_OTEL=otlp .-> OTEL
 ```
 
 The target architecture, with the evaluator and worker, is in the

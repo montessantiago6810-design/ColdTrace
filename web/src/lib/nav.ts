@@ -12,7 +12,8 @@ export const navItems: readonly NavItem[] = [
 	{ href: '/board', label: 'Board', roles: ['dispatcher', 'quality_reviewer', 'site_manager', 'auditor'] },
 	{ href: '/shipments', label: 'Shipments', roles: ['dispatcher', 'quality_reviewer', 'site_manager', 'auditor'] },
 	{ href: '/cases', label: 'Cases', roles: ['quality_reviewer', 'site_manager', 'auditor'] },
-	{ href: '/devices', label: 'Devices', roles: ['device_admin'] }
+	{ href: '/devices', label: 'Devices', roles: ['device_admin'] },
+	{ href: '/pipeline', label: 'Pipeline', roles: ['dispatcher', 'site_manager', 'device_admin'] }
 ];
 
 /** Navigation entries the user may see. The API still checks every request. */

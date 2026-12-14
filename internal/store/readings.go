@@ -30,11 +30,16 @@ var stagingColumns = []string{
 
 // insertFromStaging keeps only readings of active devices of the stated
 // organization and skips keys that already exist (or repeat within the
-// batch). It reports the readings that matched a device and those inserted.
+// batch). It adds the batch to the ingest counters of each organization
+// and UTC hour of receipt (in key order, so concurrent writers lock the
+// counter rows in the same order) and reports the readings that matched a
+// device and those inserted.
 const insertFromStaging = `
-WITH known AS (
+WITH staged AS (
+    SELECT s.*, date_trunc('hour', s.received_at, 'UTC') AS hour FROM readings_staging s
+), known AS (
     SELECT s.*
-    FROM readings_staging s
+    FROM staged s
     JOIN devices d ON d.id = s.device_id AND d.org_id = s.org_id AND d.status = 'active'
 ), inserted AS (
     INSERT INTO readings (org_id, device_id, seq, measured_at, received_at, temp_c_milli, door_open, battery_pct, source)
@@ -42,6 +47,20 @@ WITH known AS (
     FROM known
     ORDER BY device_id, measured_at, seq
     ON CONFLICT (device_id, seq, measured_at) DO NOTHING
+    RETURNING org_id, date_trunc('hour', received_at, 'UTC') AS hour
+), tally AS (
+    SELECT st.org_id, st.hour, st.n AS received,
+        coalesce((SELECT count(*) FROM known k WHERE k.org_id = st.org_id AND k.hour = st.hour), 0) AS matched,
+        coalesce((SELECT count(*) FROM inserted i WHERE i.org_id = st.org_id AND i.hour = st.hour), 0) AS stored
+    FROM (SELECT org_id, hour, count(*) AS n FROM staged GROUP BY org_id, hour) st
+    JOIN organizations o ON o.id = st.org_id
+), counted AS (
+    INSERT INTO ingest_counters AS c (org_id, hour, received, inserted, duplicates, dropped)
+    SELECT org_id, hour, received, stored, matched - stored, received - matched
+    FROM tally ORDER BY org_id, hour
+    ON CONFLICT (org_id, hour) DO UPDATE SET
+        received = c.received + EXCLUDED.received, inserted = c.inserted + EXCLUDED.inserted,
+        duplicates = c.duplicates + EXCLUDED.duplicates, dropped = c.dropped + EXCLUDED.dropped
     RETURNING 1
 )
 SELECT (SELECT count(*) FROM known), (SELECT count(*) FROM inserted)`

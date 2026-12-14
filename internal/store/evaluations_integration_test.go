@@ -136,6 +136,13 @@ func (f *evalFixture) alerts(t *testing.T) []alertRow {
 	return out
 }
 
+// noChange reports a step that did nothing (the watermark it reports is
+// only a position).
+func noChange(r evaluator.StepResult) bool {
+	r.Watermark = nil
+	return r == evaluator.StepResult{}
+}
+
 func minute(m float64) time.Time { return t0.Add(time.Duration(m * float64(time.Minute))) }
 
 // TestEvaluatorLifecycle walks one sensor through a shipment: an excursion
@@ -178,10 +185,10 @@ func TestEvaluatorLifecycle(t *testing.T) {
 	}
 
 	// Same clock again, and a restarted evaluator: nothing changes.
-	if res := f.step(t, 65.5); res != (evaluator.StepResult{}) {
+	if res := f.step(t, 65.5); !noChange(res) {
 		t.Fatalf("repeat %+v", res)
 	}
-	if res, err := store.NewEvaluationStore(f.pool).Step(ctx, f.assign.ID, minute(65.5), f.policy); err != nil || res != (evaluator.StepResult{}) {
+	if res, err := store.NewEvaluationStore(f.pool).Step(ctx, f.assign.ID, minute(65.5), f.policy); err != nil || !noChange(res) {
 		t.Fatalf("restart %+v %v", res, err)
 	}
 
@@ -280,7 +287,7 @@ func TestEvaluatorLifecycle(t *testing.T) {
 		f.assign.ID).Scan(&final.End, &final.Trigger); err != nil || !final.End.Equal(minute(91)) || final.Trigger != "final" {
 		t.Fatalf("final evaluation %+v %v", final, err)
 	}
-	if res := f.step(t, 122); res != (evaluator.StepResult{}) {
+	if res := f.step(t, 122); !noChange(res) {
 		t.Fatalf("after final %+v", res)
 	}
 

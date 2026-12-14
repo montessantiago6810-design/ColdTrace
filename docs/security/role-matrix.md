@@ -22,6 +22,8 @@ matrix fails that test until both are updated.
 | `alerts:resolve` — resolve an alert with a note | — | ✅ | ✅ | — | — |
 | `cases:read` — case files and their evidence snapshots | — | ✅ | ✅ | ✅ | — |
 | `cases:create` — open a case (freezes the shipment's evidence) | — | ✅ | ✅ | — | — |
+| `pipeline:read` — pipeline health: ingest lag, dropped readings, evaluator, notification queue, stale sensors | ✅ | — | ✅ | — | ✅ |
+| `pipeline:manage` — retry a dead-lettered notification job | — | — | ✅ | — | — |
 
 ## Routes
 
@@ -56,6 +58,8 @@ matrix fails that test until both are updated.
 | `GET /api/v1/orgs/{org}/cases?shipmentId=&limit=` | session + membership + `cases:read` |
 | `GET /api/v1/orgs/{org}/cases/{id}` · `/snapshot` | session + membership + `cases:read` |
 | `POST /api/v1/orgs/{org}/cases` | session + CSRF + membership + `cases:create` |
+| `GET /api/v1/orgs/{org}/pipeline` | session + membership + `pipeline:read` |
+| `POST /api/v1/orgs/{org}/pipeline/jobs/{id}/retry` | session + CSRF + membership + `pipeline:manage` (another organization's job → 404, not dead → 409 `job_not_dead`) |
 
 ## Answers
 

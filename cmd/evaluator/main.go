@@ -21,6 +21,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/evaluator"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/config"
 	"github.com/montessantiago6810-design/coldtrace/internal/platform/logging"
+	"github.com/montessantiago6810-design/coldtrace/internal/platform/telemetry"
 	"github.com/montessantiago6810-design/coldtrace/internal/store"
 )
 
@@ -56,6 +57,12 @@ func run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTelemetry, err := telemetry.Setup(ctx, telemetry.Config{Exporter: cfg.Telemetry, Service: "evaluator", Env: cfg.Env})
+	if err != nil {
+		return err
+	}
+	defer shutdownTelemetry.Close(logger)
 
 	pool, err := store.OpenPool(ctx, cfg.DatabaseURL)
 	if err != nil {

@@ -5,6 +5,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/ingest"
+	"github.com/montessantiago6810-design/coldtrace/internal/jobs"
 	"github.com/montessantiago6810-design/coldtrace/internal/store"
 	"github.com/montessantiago6810-design/coldtrace/internal/store/db"
 )
@@ -230,31 +232,47 @@ func TestAlertRelayOnPostgres(t *testing.T) {
 	if n, err := as.Escalate(ctx, alerts.DefaultEscalation(), minute(46), 10); n != 1 || err != nil {
 		t.Fatalf("escalate %d %v", n, err)
 	}
-	// Two relays at once over the same outbox, writing to one mailbox.
+	// Two alerters at once over the same outbox, writing to one mailbox:
+	// each event becomes one notify job, delivered once.
 	dir := filepath.Join(t.TempDir(), "mail")
 	mb, err := alerts.NewMailbox(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
-	published := make([]int, 2)
-	for i := range published {
+	queued, delivered := make([]int, 2), make([]int, 2)
+	for i := range queued {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			n, err := alerts.NewRelay(store.NewAlertStore(f.pool), mb, nil).RunOnce(ctx, 100, minute(47))
+			js := store.NewJobStore(f.pool)
+			n, err := js.QueueOutbox(ctx, alerts.JobKindNotify, 100, 8, minute(47))
 			if err != nil {
 				t.Error(err)
 			}
-			published[i] = n
+			queued[i] = n
+			r, err := jobs.NewRunner(js, map[string]jobs.Handler{alerts.JobKindNotify: alerts.NewRelay(store.NewAlertStore(f.pool), mb, nil).Handler()},
+				jobs.Options{Owner: fmt.Sprintf("alerter-%d", i)})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			res, err := r.RunOnce(ctx, minute(47), 100)
+			if err != nil {
+				t.Error(err)
+			}
+			delivered[i] = res.Succeeded
 		}()
 	}
 	wg.Wait()
-	if published[0]+published[1] != 2 {
-		t.Fatalf("published %v, want the opened and escalated events once", published)
+	if queued[0]+queued[1] != 2 || delivered[0]+delivered[1] != 2 {
+		t.Fatalf("queued %v delivered %v, want the opened and escalated events once", queued, delivered)
 	}
 	if n := count(t, f.pool, `SELECT count(*) FROM outbox_events WHERE published_at IS NULL`); n != 0 {
 		t.Fatalf("%d events left", n)
+	}
+	if n := count(t, f.pool, `SELECT count(*) FROM jobs WHERE kind = 'notify' AND status = 'succeeded' AND attempts = 1`); n != 2 {
+		t.Fatalf("%d succeeded jobs", n)
 	}
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {
@@ -272,8 +290,8 @@ func TestAlertRelayOnPostgres(t *testing.T) {
 		!strings.Contains(all, "Escalated (level 1)") || !strings.Contains(all, a.ID.String()) {
 		t.Fatalf("mails:\n%s", all)
 	}
-	// Nothing left: another pass publishes nothing.
-	if n, err := alerts.NewRelay(as, mb, nil).RunOnce(ctx, 100, minute(48)); n != 0 || err != nil {
+	// Nothing left: another pass queues nothing.
+	if n, err := store.NewJobStore(f.pool).QueueOutbox(ctx, alerts.JobKindNotify, 100, 8, minute(48)); n != 0 || err != nil {
 		t.Fatalf("second pass %d %v", n, err)
 	}
 	r, err := as.Recipients(ctx, f.nordic.ID, []auth.Role{auth.RoleAuditor})

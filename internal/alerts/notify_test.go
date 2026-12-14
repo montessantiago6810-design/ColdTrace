@@ -14,28 +14,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
+	"github.com/montessantiago6810-design/coldtrace/internal/jobs"
 )
 
 type fakeRelayStore struct {
-	events    []OutboxEvent
-	published map[int64]bool
-	alerts    map[uuid.UUID]Alert
-	members   map[auth.Role][]Recipient
-	asked     [][]auth.Role
-}
-
-func (f *fakeRelayStore) PublishPending(ctx context.Context, limit int, _ time.Time, handle func(context.Context, OutboxEvent) error) (int, error) {
-	n := 0
-	for _, e := range f.events {
-		if f.published[e.ID] || n >= limit {
-			continue
-		}
-		if handle(ctx, e) == nil {
-			f.published[e.ID] = true
-			n++
-		}
-	}
-	return n, nil
+	events  []OutboxEvent
+	alerts  map[uuid.UUID]Alert
+	members map[auth.Role][]Recipient
+	asked   [][]auth.Role
 }
 
 func (f *fakeRelayStore) Recipients(_ context.Context, _ uuid.UUID, roles []auth.Role) ([]Recipient, error) {
@@ -96,8 +82,7 @@ func TestRelay(t *testing.T) {
 	acked.ID, acked.Status = uuid.New(), StatusAcknowledged
 
 	st := &fakeRelayStore{
-		published: map[int64]bool{},
-		alerts:    map[uuid.UUID]Alert{open.ID: open, acked.ID: acked},
+		alerts: map[uuid.UUID]Alert{open.ID: open, acked.ID: acked},
 		members: map[auth.Role][]Recipient{
 			auth.RoleDispatcher:      {{Email: "dana@nordic.test", Name: "Dana"}},
 			auth.RoleSiteManager:     {{Email: "sam@nordic.test", Name: "Sam"}},
@@ -117,12 +102,20 @@ func TestRelay(t *testing.T) {
 	nt := &fakeNotifier{fail: map[int64]bool{6: true}}
 	r := NewRelay(st, nt, nil)
 
-	n, err := r.RunOnce(context.Background(), 100, opened)
-	if n != 6 || err == nil {
-		t.Fatalf("published %d, err %v; want 6 with errors for 6 and 8", n, err)
+	ctx := context.Background()
+	// Deliver every event the way the notify jobs would.
+	errs := map[int64]error{}
+	for _, ev := range st.events {
+		if err := r.Deliver(ctx, ev); err != nil {
+			errs[ev.ID] = err
+		}
 	}
-	if st.published[6] || st.published[8] {
-		t.Fatal("failed events must stay unpublished")
+	if len(errs) != 2 || errs[6] == nil || errs[8] == nil {
+		t.Fatalf("errors %v; want 6 (notifier) and 8 (payload)", errs)
+	}
+	// A notifier outage is worth retrying; a broken payload is not.
+	if jobs.IsPermanent(errs[6]) || !jobs.IsPermanent(errs[8]) {
+		t.Fatalf("permanence: 6=%v 8=%v", jobs.IsPermanent(errs[6]), jobs.IsPermanent(errs[8]))
 	}
 	ids := make([]int64, len(nt.sent))
 	for i, s := range nt.sent {
@@ -153,19 +146,42 @@ func TestRelay(t *testing.T) {
 		t.Errorf("messages: %+v", nt.sent[:2])
 	}
 
-	// The next pass retries only the failed one; it goes through now.
+	// Retried once the notifier is back, it goes through.
 	delete(nt.fail, 6)
-	n, err = r.RunOnce(context.Background(), 100, opened)
-	if n != 1 || err == nil || !st.published[6] || st.published[8] {
-		t.Fatalf("retry: %d %v", n, err)
+	if err := r.Deliver(ctx, st.events[5]); err != nil || nt.sent[len(nt.sent)-1].EventID != 6 {
+		t.Fatalf("retry: %v", err)
+	}
+	// An alert that does not exist is permanent too.
+	missing := OutboxEvent{ID: 10, OrgID: org, Type: TypeAlertOpened, Payload: payload(t, map[string]any{"alertId": uuid.New()})}
+	if err := r.Deliver(ctx, missing); !jobs.IsPermanent(err) || !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing alert: %v", err)
 	}
 
-	// Nobody holds the role: published without sending.
+	// Nobody holds the role: done without sending.
 	st.members = nil
-	st.events = append(st.events, OutboxEvent{ID: 9, OrgID: org, Type: TypeAlertOpened, Payload: payload(t, map[string]any{"alertId": open.ID})})
 	sent := len(nt.sent)
-	if n, _ := r.RunOnce(context.Background(), 100, opened); n != 1 || len(nt.sent) != sent {
-		t.Fatalf("no recipients: published %d, sent %d", n, len(nt.sent)-sent)
+	if err := r.Deliver(ctx, st.events[0]); err != nil || len(nt.sent) != sent {
+		t.Fatalf("no recipients: %v, sent %d", err, len(nt.sent)-sent)
+	}
+}
+
+func TestEventFromJob(t *testing.T) {
+	org := uuid.New()
+	ev, err := EventFromJob(jobs.Job{OrgID: org, Payload: json.RawMessage(
+		`{"eventId":12,"type":"alert.opened","aggregateType":"alert","aggregateId":"5b0f6f7e-1111-4a5e-9b1f-2c3d4e5f6a7b",` +
+			`"payload":{"alertId":"5b0f6f7e-1111-4a5e-9b1f-2c3d4e5f6a7b"},"createdAt":"2026-12-09T11:00:00+01:00"}`)})
+	if err != nil || ev.ID != 12 || ev.OrgID != org || ev.Type != TypeAlertOpened || ev.CreatedAt.Location() != time.UTC ||
+		ev.CreatedAt.Hour() != 10 || !strings.Contains(string(ev.Payload), "alertId") {
+		t.Fatalf("event %+v, %v", ev, err)
+	}
+	r := NewRelay(&fakeRelayStore{}, &fakeNotifier{}, nil)
+	for _, bad := range []string{`not json`, `{}`, `{"eventId":0,"type":"alert.opened"}`, `{"eventId":3}`} {
+		if _, err := EventFromJob(jobs.Job{Payload: json.RawMessage(bad)}); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+		if err := r.Handler()(context.Background(), jobs.Job{Payload: json.RawMessage(bad)}); !jobs.IsPermanent(err) {
+			t.Errorf("%s: handler error %v is not permanent", bad, err)
+		}
 	}
 }
 
@@ -254,24 +270,59 @@ func (f *fakeEscalator) Escalate(context.Context, EscalationPolicy, time.Time, i
 	return 2, f.err
 }
 
+type fakeQueuer struct {
+	n, calls int
+	kind     string
+	attempts int
+}
+
+func (f *fakeQueuer) QueueOutbox(_ context.Context, kind string, _, maxAttempts int, _ time.Time) (int, error) {
+	f.calls++
+	f.kind, f.attempts = kind, maxAttempts
+	return f.n, nil
+}
+
+type fakeRunner struct {
+	res   jobs.Result
+	err   error
+	calls int
+}
+
+func (f *fakeRunner) RunOnce(context.Context, time.Time, int) (jobs.Result, error) {
+	f.calls++
+	return f.res, f.err
+}
+
 func TestWorkerEscalatesThenRelays(t *testing.T) {
-	st := &fakeRelayStore{published: map[int64]bool{}}
 	esc := &fakeEscalator{}
-	w := NewWorker(esc, NewRelay(st, &fakeNotifier{}, nil), DefaultEscalation(), time.Second, 10, nil, nil)
+	q := &fakeQueuer{n: 3}
+	run := &fakeRunner{res: jobs.Result{Claimed: 4, Succeeded: 2, Retried: 1, Dead: 1}}
+	w := NewWorker(esc, q, run, WorkerOptions{Policy: DefaultEscalation(), Interval: time.Second, Batch: 10})
 	if err := w.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if q.kind != JobKindNotify || q.attempts != 8 || run.calls != 1 {
+		t.Fatalf("queued %q with %d attempts, runner calls %d", q.kind, q.attempts, run.calls)
 	}
 	esc.err = errors.New("db down")
 	if err := w.RunOnce(context.Background()); err == nil {
 		t.Fatal("escalation error swallowed")
 	}
-	if s := w.Stats(); s.Passes != 2 || s.Escalations != 4 || s.Errors != 1 {
+	if run.calls != 2 {
+		t.Fatal("an escalation error must not stop delivery")
+	}
+	esc.err, run.err = nil, errors.New("claim failed")
+	if err := w.RunOnce(context.Background()); err == nil {
+		t.Fatal("runner error swallowed")
+	}
+	if s := w.Stats(); s.Passes != 3 || s.Escalations != 6 || s.Queued != 9 || s.Delivered != 6 || s.Retried != 3 ||
+		s.Dead != 3 || s.Errors != 2 {
 		t.Fatalf("stats %+v", s)
 	}
-	off := NewWorker(esc, NewRelay(st, &fakeNotifier{}, nil), EscalationPolicy{}, time.Second, 10, nil, nil)
+	off := NewWorker(esc, q, run, WorkerOptions{Interval: time.Second, Batch: 10, MaxAttempts: 2})
 	calls := esc.calls
 	_ = off.RunOnce(context.Background())
-	if esc.calls != calls {
-		t.Fatal("escalated without a policy")
+	if esc.calls != calls || q.attempts != 2 {
+		t.Fatal("escalated without a policy, or max attempts ignored")
 	}
 }

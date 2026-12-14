@@ -8,6 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // StepResult is what one assignment step did.
@@ -24,6 +29,9 @@ type StepResult struct {
 	Finalized bool
 	// PostCloseReadings newly counted after the close.
 	PostCloseReadings int
+	// Watermark is the position after the step of an assignment that is
+	// still being followed live (nil for closed shipments).
+	Watermark *time.Time
 }
 
 // Store is the evaluator's database (store.EvaluationStore).
@@ -49,10 +57,15 @@ type Worker struct {
 	now    func() time.Time
 	logger *slog.Logger
 
+	tracer   trace.Tracer
+	lag      metric.Float64Histogram
+	stepRuns metric.Int64Counter
+
 	passes, steps, evaluations, late, opened, finalized, postClose, errs atomic.Int64
 }
 
 // New returns a worker. now nil means time.Now; logger nil discards.
+// Metrics and spans go to the otel global providers (see WithTelemetry).
 func New(s Store, p Policy, now func() time.Time, logger *slog.Logger) *Worker {
 	if now == nil {
 		now = time.Now
@@ -60,7 +73,23 @@ func New(s Store, p Policy, now func() time.Time, logger *slog.Logger) *Worker {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Worker{store: s, policy: p, now: now, logger: logger}
+	w := &Worker{store: s, policy: p, now: now, logger: logger}
+	w.WithTelemetry(otel.GetMeterProvider(), otel.GetTracerProvider())
+	return w
+}
+
+const instrumentation = "github.com/montessantiago6810-design/coldtrace/internal/evaluator"
+
+// WithTelemetry replaces the meter and tracer providers (for tests).
+func (w *Worker) WithTelemetry(mp metric.MeterProvider, tp trace.TracerProvider) *Worker {
+	meter := mp.Meter(instrumentation)
+	// Instrument creation only fails for invalid names, which are constants.
+	w.lag, _ = meter.Float64Histogram("coldtrace.evaluator.lag",
+		metric.WithDescription("How far the watermark of a live assignment trails the clock after a step."), metric.WithUnit("s"))
+	w.stepRuns, _ = meter.Int64Counter("coldtrace.evaluator.steps",
+		metric.WithDescription("Assignment steps by outcome (ok, error)."), metric.WithUnit("{step}"))
+	w.tracer = tp.Tracer(instrumentation)
+	return w
 }
 
 // RunOnce makes one pass: every due assignment is stepped once. A failing
@@ -79,7 +108,7 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
-		res, err := w.store.Step(ctx, id, now, w.policy)
+		res, err := w.step(ctx, id, now)
 		w.steps.Add(1)
 		if err != nil {
 			w.errs.Add(1)
@@ -90,6 +119,24 @@ func (w *Worker) RunOnce(ctx context.Context) error {
 		w.record(id, res)
 	}
 	return errors.Join(errs...)
+}
+
+func (w *Worker) step(ctx context.Context, id uuid.UUID, now time.Time) (StepResult, error) {
+	ctx, span := w.tracer.Start(ctx, "evaluator step")
+	defer span.End()
+	res, err := w.store.Step(ctx, id, now, w.policy)
+	if err != nil {
+		span.SetStatus(codes.Error, "step failed")
+		span.RecordError(err)
+		w.stepRuns.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "error")))
+		return res, err
+	}
+	span.SetAttributes(attribute.Bool("coldtrace.evaluated", res.Evaluated), attribute.String("coldtrace.trigger", string(res.Trigger)))
+	w.stepRuns.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "ok")))
+	if res.Watermark != nil {
+		w.lag.Record(ctx, max(0, now.Sub(*res.Watermark).Seconds()))
+	}
+	return res, nil
 }
 
 func (w *Worker) record(id uuid.UUID, res StepResult) {

@@ -18,7 +18,9 @@ export const permissions = [
 	'alerts:acknowledge',
 	'alerts:resolve',
 	'cases:read',
-	'cases:create'
+	'cases:create',
+	'pipeline:read',
+	'pipeline:manage'
 ] as const;
 
 export type Permission = (typeof permissions)[number];

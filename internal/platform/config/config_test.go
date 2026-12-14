@@ -63,6 +63,9 @@ func TestLoadOverrides(t *testing.T) {
 		AlertBatch:         100,
 		AlertEscalateAfter: []time.Duration{15 * time.Minute, time.Hour},
 		Notify:             "log",
+		NotifyMaxAttempts:  8,
+
+		Telemetry: "none",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -292,11 +295,14 @@ func TestLoadAlerter(t *testing.T) {
 		"COLDTRACE_ALERT_ESCALATE_AFTER": "10m, 45m",
 		"COLDTRACE_NOTIFY":               "mailbox",
 		"COLDTRACE_NOTIFY_MAILBOX_DIR":   "/tmp/coldtrace-mail",
+		"COLDTRACE_NOTIFY_MAX_ATTEMPTS":  "3",
+		"COLDTRACE_OTEL":                 "otlp",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.AlertInterval != 2*time.Second || cfg.AlertBatch != 50 || cfg.Notify != "mailbox" || cfg.NotifyMailboxDir != "/tmp/coldtrace-mail" ||
+		cfg.NotifyMaxAttempts != 3 || cfg.Telemetry != "otlp" ||
 		!reflect.DeepEqual(cfg.AlertEscalateAfter, []time.Duration{10 * time.Minute, 45 * time.Minute}) {
 		t.Fatalf("got %+v", cfg)
 	}
@@ -311,11 +317,14 @@ func TestLoadAlerter(t *testing.T) {
 		"COLDTRACE_ALERT_BATCH":          "0",
 		"COLDTRACE_ALERT_ESCALATE_AFTER": "15m,soon",
 		"COLDTRACE_NOTIFY":               "sms",
+		"COLDTRACE_NOTIFY_MAX_ATTEMPTS":  "0",
+		"COLDTRACE_OTEL":                 "stdout",
 	}))
 	if err == nil {
 		t.Fatal("invalid alerter settings accepted")
 	}
-	for _, name := range []string{"COLDTRACE_ALERT_INTERVAL", "COLDTRACE_ALERT_BATCH", "COLDTRACE_ALERT_ESCALATE_AFTER", "COLDTRACE_NOTIFY"} {
+	for _, name := range []string{"COLDTRACE_ALERT_INTERVAL", "COLDTRACE_ALERT_BATCH", "COLDTRACE_ALERT_ESCALATE_AFTER", "COLDTRACE_NOTIFY",
+		"COLDTRACE_NOTIFY_MAX_ATTEMPTS", "COLDTRACE_OTEL"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("error does not mention %s: %v", name, err)
 		}
