@@ -333,3 +333,41 @@ func TestLoadAlerter(t *testing.T) {
 		t.Fatalf("mailbox without a directory: %v", err)
 	}
 }
+
+func TestLoadDatabaseTLSByEnv(t *testing.T) {
+	cases := []struct {
+		env, url string
+		ok       bool
+	}{
+		{"local", "postgres://u:p@db.internal:5432/ct?sslmode=disable", true},
+		{"test", "postgres://u:p@db.internal:5432/ct", true},
+		{"staging", "postgres://u:p@db.internal:5432/ct?sslmode=require", true},
+		{"staging", "postgresql://u:p@db.internal/ct?sslmode=verify-full&connect_timeout=5", true},
+		{"production", "postgres://u:p@db.internal/ct?sslmode=verify-ca", true},
+		// Loopback never leaves the machine.
+		{"staging", "postgres://u:p@127.0.0.1:5432/ct?sslmode=disable", true},
+		{"production", "postgres://u:p@localhost/ct", true},
+		{"staging", "postgres://u:p@[::1]:5432/ct", true},
+		// libpq's default (prefer) and the weaker modes may fall back to plain text.
+		{"staging", "postgres://u:p@db.internal:5432/ct", false},
+		{"staging", "postgres://u:p@db.internal:5432/ct?sslmode=prefer", false},
+		{"production", "postgres://u:p@db.internal:5432/ct?sslmode=allow", false},
+		{"production", "postgres://u:p@db.internal:5432/ct?sslmode=disable", false},
+		{"staging", "postgres://u:p@localhost.example.com/ct", false},
+	}
+	for _, c := range cases {
+		cfg, err := Load(env(map[string]string{"COLDTRACE_ENV": c.env, "COLDTRACE_DATABASE_URL": c.url}))
+		if c.ok {
+			if err != nil || cfg.DatabaseURL != c.url {
+				t.Errorf("%s %s: err = %v, DatabaseURL = %q", c.env, c.url, err, cfg.DatabaseURL)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "needs sslmode=require") {
+			t.Errorf("%s %s: err = %v, want an sslmode error", c.env, c.url, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "u:p@") {
+			t.Errorf("%s: the error echoes the URL: %v", c.env, err)
+		}
+	}
+}

@@ -123,7 +123,9 @@ batches never fill and its queue overflows under load.
 | `devi@nordic-pharma.example` | nordic-pharma | device_admin |
 | `felix@fresh-fleet.example` | fresh-fleet | device_admin, dispatcher |
 
-`cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`.
+`cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`, or
+`staging` with `-allow-staging` (the staging demo, see
+[docs/operations/staging.md](operations/staging.md)). It never seeds production.
 
 Sign in on the dashboard at <http://127.0.0.1:5173/login> with one of these
 accounts. Device admins land on **Devices**, where they can register a device
@@ -196,7 +198,7 @@ unset.
 | `COLDTRACE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `COLDTRACE_LOG_FORMAT` | `json` | `json` or `text` |
 | `COLDTRACE_SHUTDOWN_TIMEOUT` | `10s` | Graceful shutdown limit, between 0s and 5m |
-| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate` and `cmd/seed`; without it the API serves only the health check |
+| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate` and `cmd/seed`; without it the API serves only the health check. In `staging` and `production` a non-loopback host needs `sslmode=require`, `verify-ca` or `verify-full` |
 | `COLDTRACE_SESSION_MAX_AGE` | `12h` | Absolute session lifetime, 15m–168h |
 | `COLDTRACE_SESSION_IDLE_TIMEOUT` | `2h` | Session ends after this long without a request; at least 5m and not above the max age |
 | `COLDTRACE_COOKIE_SECURE` | `false` for `local`/`test`, else `true` | Secure, `__Host-` prefixed session cookie. Cannot be `false` in staging or production |
@@ -260,6 +262,11 @@ removed. It is skipped unless `COLDTRACE_TEST_MQTT_URL` is set.
 | sqlc generated code | `sqlc diff`, so generated code always matches the queries |
 | SvelteKit | `npm ci`, svelte-check (warnings fail), Vitest, production build |
 | Compose stack and migrations | `make infra`, migrate up → down to 0 → up, `make seed` twice, device ACL test on the Compose broker, then health check, demo sign-in and a device registration on the built API; `readings` is a hypertable; the ingestor and 5 simulated sensors with duplicates, reordering and gaps store every distinct reading exactly once, and a replay of the same stream stores nothing new |
+| Staging Terraform and images | `terraform fmt`/`validate`/`test` in `infra/staging` (mocked providers, no cloud account), builds the `go`, `broker` and `web` Dockerfile targets, checks every binary is in the Go image, staging refuses an unencrypted database URL, the broker starts with its admin account and the dashboard answers `/healthz` |
+
+`.github/workflows/staging-images.yml` (manual) builds the same three targets
+and pushes them to GHCR tagged with the commit SHA; deploying is described in
+[docs/operations/staging.md](operations/staging.md).
 
 ## Architecture (current state)
 

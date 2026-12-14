@@ -130,6 +130,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Alerts: lifecycle, escalation and notification jobs](docs/alerts.md)
 - [Pipeline health: checks, ingest counters, OpenTelemetry, runbook](docs/operations/pipeline-health.md)
+- [Staging: infrastructure, deployment, rollback and credential rotation](docs/operations/staging.md)
 - [Role matrix](docs/security/role-matrix.md)
 - [Device identity and broker access](docs/security/device-identity.md)
 - [Threat model: identity and devices](docs/security/threat-model.md)

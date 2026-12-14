@@ -1,0 +1,17 @@
+# Only sources go into the build context.
+.git
+.github
+.env
+.env.*
+.npmrc
+.sim
+.mail
+bin
+docs
+infra
+**/node_modules
+web/build
+web/.svelte-kit
+testdata/rapid
+**/*.test
+coverage.*

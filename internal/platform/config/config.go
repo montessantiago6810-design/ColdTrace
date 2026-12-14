@@ -196,6 +196,8 @@ func Load(lookup LookupFunc) (Config, error) {
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
 			errs = append(errs, errors.New("COLDTRACE_DATABASE_URL: must be a postgres:// URL with a host"))
+		} else if msg := databaseTLSProblem(cfg.Env, u); msg != "" {
+			errs = append(errs, errors.New("COLDTRACE_DATABASE_URL: "+msg))
 		} else {
 			cfg.DatabaseURL = v
 		}
@@ -219,6 +221,32 @@ func Load(lookup LookupFunc) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// databaseTLSProblem explains why a database URL is refused in staging and
+// production: outside loopback the connection must be encrypted, and libpq's
+// default (prefer) silently falls back to plain text. Local and test runs
+// accept any sslmode.
+func databaseTLSProblem(env string, u *url.URL) string {
+	if env != "staging" && env != "production" {
+		return ""
+	}
+	if host := u.Hostname(); host == "localhost" || isLoopback(host) {
+		return ""
+	}
+	switch mode := u.Query().Get("sslmode"); mode {
+	case "require", "verify-ca", "verify-full":
+		return ""
+	case "":
+		return fmt.Sprintf("%s needs sslmode=require, verify-ca or verify-full for a remote database", env)
+	default:
+		return fmt.Sprintf("%s needs sslmode=require, verify-ca or verify-full for a remote database, got %q", env, mode)
+	}
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // get returns a trimmed value; empty values count as unset.
