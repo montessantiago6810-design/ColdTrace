@@ -56,6 +56,12 @@ func (e *env) orgID(slug string) uuid.UUID { return e.orgs[slug] }
 
 func newEnv(t *testing.T, secure bool) *env {
 	t.Helper()
+	return newEnvWith(t, secure, nil)
+}
+
+// newEnvWith is newEnv with a hook that adjusts the handler options.
+func newEnvWith(t *testing.T, secure bool, adjust func(*Options)) *env {
+	t.Helper()
 	st := authtest.NewStore()
 	orgs := map[string]uuid.UUID{"nordic": st.AddOrg("nordic", "Nordic"), "fresh": st.AddOrg("fresh", "Fresh")}
 	st.AddUser("dana@nordic.test", "Dana", pw, map[string][]auth.Role{"nordic": {auth.RoleDispatcher}})
@@ -69,7 +75,7 @@ func newEnv(t *testing.T, secure bool) *env {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	br, ds, ss, as := devicetest.NewBroker(), devicetest.NewStore(), shipmentstest.NewStore(), alertstest.NewStore()
 	cs, fb, hub, done := casestest.NewStore(), &fakeBoard{}, live.NewHub(0), make(chan struct{})
-	h := NewHandler(Options{
+	opts := Options{
 		Logger:    logger,
 		Auth:      auth.NewService(st, auth.DefaultPolicy, authtest.FastParams, nil),
 		Cookie:    auth.CookieConfig{Secure: secure},
@@ -85,7 +91,11 @@ func newEnv(t *testing.T, secure bool) *env {
 		StreamMaxAge:    10 * time.Second,
 		StreamsDone:     done,
 		LoginLimiter:    auth.NewLoginLimiter(3, time.Minute, nil),
-	})
+	}
+	if adjust != nil {
+		adjust(&opts)
+	}
+	h := NewHandler(opts)
 	return &env{h: h, auth: st, broker: br, devs: ds, ships: ss, alerts: as, cases: cs, board: fb, hub: hub, streamsDone: done, orgs: orgs}
 }
 

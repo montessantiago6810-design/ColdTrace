@@ -34,6 +34,9 @@ type Store struct {
 	orgs     map[string]org       // by slug
 	members  map[uuid.UUID]map[string][]auth.Role
 	sessions map[[32]byte]*session
+	// failWith, when set, is returned by session and membership lookups
+	// (a database outage).
+	failWith error
 }
 
 // NewStore returns an empty store.
@@ -92,6 +95,14 @@ func (s *Store) SetRoles(email, slug string, roles []auth.Role) {
 	s.members[u.ID][slug] = roles
 }
 
+// FailLookups makes LiveSession, Membership and Memberships return err
+// until it is called with nil, like a database that is unreachable.
+func (s *Store) FailLookups(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failWith = err
+}
+
 // SessionCount returns the number of stored sessions.
 func (s *Store) SessionCount() int {
 	s.mu.Lock()
@@ -122,6 +133,9 @@ func (s *Store) CreateSession(_ context.Context, n auth.NewSession) error {
 func (s *Store) LiveSession(_ context.Context, h [32]byte, now, idleCutoff time.Time) (auth.LiveSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failWith != nil {
+		return auth.LiveSession{}, s.failWith
+	}
 	ss, ok := s.sessions[h]
 	if !ok || ss.revoked || !ss.ExpiresAt.After(now) || !ss.lastSeen.After(idleCutoff) {
 		return auth.LiveSession{}, auth.ErrNoSession
@@ -164,6 +178,9 @@ func (s *Store) RevokeSession(_ context.Context, h [32]byte, _ time.Time) error 
 func (s *Store) Memberships(_ context.Context, userID uuid.UUID) ([]auth.Membership, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failWith != nil {
+		return nil, s.failWith
+	}
 	out := []auth.Membership{}
 	for slug, roles := range s.members[userID] {
 		o := s.orgs[slug]
@@ -182,6 +199,9 @@ func (s *Store) Memberships(_ context.Context, userID uuid.UUID) ([]auth.Members
 func (s *Store) Membership(_ context.Context, userID uuid.UUID, slug string) (auth.Membership, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failWith != nil {
+		return auth.Membership{}, s.failWith
+	}
 	roles, ok := s.members[userID][slug]
 	o, exists := s.orgs[slug]
 	if !ok || !exists || len(roles) == 0 {

@@ -34,8 +34,8 @@ type CaseJSON struct {
 }
 
 // CaseDetailJSON is the body of GET /cases/{id} and POST /cases. Snapshot
-// is the stored bytes verbatim, present only when they match the stored
-// hash; Verified says which.
+// is the stored bytes verbatim (written with httpx.WriteJSONVerbatim),
+// present only when they match the stored hash; Verified says which.
 type CaseDetailJSON struct {
 	CaseJSON
 	Verified bool            `json:"verified"`
@@ -148,7 +148,7 @@ func (h *caseHandlers) create(w http.ResponseWriter, r *http.Request) {
 		slog.String("org_id", mem.OrgID.String()), slog.String("case_id", d.ID.String()),
 		slog.String("shipment_id", d.ShipmentID.String()), slog.String("snapshot_sha256", d.SnapshotSHA256),
 		slog.Int("readings", int(d.Readings)), slog.String("by", p.UserID.String()))
-	httpx.WriteJSON(w, http.StatusCreated, caseDetailJSON(d))
+	httpx.WriteJSONVerbatim(w, http.StatusCreated, caseDetailJSON(d))
 }
 
 func (h *caseHandlers) get(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +166,7 @@ func (h *caseHandlers) get(w http.ResponseWriter, r *http.Request) {
 		h.logger.ErrorContext(r.Context(), "case snapshot does not match its hash",
 			slog.String("org_id", mem.OrgID.String()), slog.String("case_id", id.String()))
 	}
-	httpx.WriteJSON(w, http.StatusOK, caseDetailJSON(d))
+	httpx.WriteJSONVerbatim(w, http.StatusOK, caseDetailJSON(d))
 }
 
 // snapshot returns the stored bytes exactly, so anyone can check them with

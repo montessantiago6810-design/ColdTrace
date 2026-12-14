@@ -81,6 +81,23 @@ func (s *Store) Tamper(id uuid.UUID, edit func([]byte) []byte) {
 	}
 }
 
+// TamperWithHash replaces a stored snapshot's bytes and stores their new
+// hash as well (reported to done), like an edit by someone who can write
+// both columns.
+func (s *Store) TamperWithHash(id uuid.UUID, edit func([]byte) []byte, done func(digest string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.cases {
+		if s.cases[i].ID == id {
+			b := edit(slices.Clone(s.cases[i].Snapshot))
+			s.cases[i].Snapshot = b
+			s.cases[i].SnapshotSHA256 = cases.Digest(b)
+			s.cases[i].SnapshotBytes = len(b)
+			done(s.cases[i].SnapshotSHA256)
+		}
+	}
+}
+
 // Create implements cases.Store.
 func (s *Store) Create(_ context.Context, p cases.CreateParams) (cases.Stored, error) {
 	s.mu.Lock()
