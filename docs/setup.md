@@ -123,7 +123,9 @@ batches never fill and its queue overflows under load.
 | `devi@nordic-pharma.example` | nordic-pharma | device_admin |
 | `felix@fresh-fleet.example` | fresh-fleet | device_admin, dispatcher |
 
-`cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`.
+`cmd/seed` refuses to run unless `COLDTRACE_ENV` is `local` or `test`, or
+`staging` with `-allow-staging` (the staging demo, see
+[docs/operations/staging.md](operations/staging.md)). It never seeds production.
 
 Sign in on the dashboard at <http://127.0.0.1:5173/login> with one of these
 accounts. Device admins land on **Devices**, where they can register a device
@@ -196,7 +198,7 @@ unset.
 | `COLDTRACE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `COLDTRACE_LOG_FORMAT` | `json` | `json` or `text` |
 | `COLDTRACE_SHUTDOWN_TIMEOUT` | `10s` | Graceful shutdown limit, between 0s and 5m |
-| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate` and `cmd/seed`; without it the API serves only the health check |
+| `COLDTRACE_DATABASE_URL` | none | `postgres://` URL. Required by `cmd/migrate` and `cmd/seed`; without it the API serves only the health check. In `staging` and `production` a non-loopback host needs `sslmode=require`, `verify-ca` or `verify-full` |
 | `COLDTRACE_SESSION_MAX_AGE` | `12h` | Absolute session lifetime, 15m–168h |
 | `COLDTRACE_SESSION_IDLE_TIMEOUT` | `2h` | Session ends after this long without a request; at least 5m and not above the max age |
 | `COLDTRACE_COOKIE_SECURE` | `false` for `local`/`test`, else `true` | Secure, `__Host-` prefixed session cookie. Cannot be `false` in staging or production |
@@ -212,10 +214,12 @@ unset.
 | `COLDTRACE_EVAL_EXPECTED_INTERVAL` | `1m` | Sensor reporting interval, whole minutes; gap threshold = 3 × this |
 | `COLDTRACE_EVAL_BATCH` | `200` | Most assignments per pass, 1–10000 |
 | `COLDTRACE_ALERT_INTERVAL` | `5s` | `cmd/alerter`: pause between passes, 100ms–10m |
-| `COLDTRACE_ALERT_BATCH` | `100` | Most alerts escalated and outbox events relayed per pass, 1–1000 |
+| `COLDTRACE_ALERT_BATCH` | `100` | Most alerts escalated, outbox events queued and notification jobs run per pass, 1–1000 |
 | `COLDTRACE_ALERT_ESCALATE_AFTER` | `15m,1h` | Time since an alert opened at which it reaches escalation levels 1 and 2 if nobody acknowledged it; at most 2 steps, whole minutes, increasing, 1m–7 days; `off` disables escalation |
 | `COLDTRACE_NOTIFY` | `log` | Notification adapter: `log` (one log line, no addresses) or `mailbox` (email sandbox) |
 | `COLDTRACE_NOTIFY_MAILBOX_DIR` | none | With `mailbox`: directory (created 0700) that receives one `<event id>.eml` file per notification |
+| `COLDTRACE_NOTIFY_MAX_ATTEMPTS` | `8` | Delivery attempts of one notification job before it is dead-lettered, 1–20 (backoff 30 s doubling up to 30 min) |
+| `COLDTRACE_OTEL` | `none` | Every binary: `otlp` exports OpenTelemetry metrics (every 15 s) and traces (10 % sampled) over OTLP/HTTP to the collector in the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` variables. See `docs/operations/pipeline-health.md` |
 
 Invalid values stop the binary at start-up with one line per problem. The
 database URL and passwords are never written to logs or error messages.
@@ -258,6 +262,11 @@ removed. It is skipped unless `COLDTRACE_TEST_MQTT_URL` is set.
 | sqlc generated code | `sqlc diff`, so generated code always matches the queries |
 | SvelteKit | `npm ci`, svelte-check (warnings fail), Vitest, production build |
 | Compose stack and migrations | `make infra`, migrate up → down to 0 → up, `make seed` twice, device ACL test on the Compose broker, then health check, demo sign-in and a device registration on the built API; `readings` is a hypertable; the ingestor and 5 simulated sensors with duplicates, reordering and gaps store every distinct reading exactly once, and a replay of the same stream stores nothing new |
+| Staging Terraform and images | `terraform fmt`/`validate`/`test` in `infra/staging` (mocked providers, no cloud account), builds the `go`, `broker` and `web` Dockerfile targets, checks every binary is in the Go image, staging refuses an unencrypted database URL, the broker starts with its admin account and the dashboard answers `/healthz` |
+
+`.github/workflows/staging-images.yml` (manual) builds the same three targets
+and pushes them to GHCR tagged with the commit SHA; deploying is described in
+[docs/operations/staging.md](operations/staging.md).
 
 ## Architecture (current state)
 
@@ -286,7 +295,10 @@ flowchart LR
     ING -- COPY + ON CONFLICT DO NOTHING,<br/>then PUBACK --> DB
     EV -- readings up to the watermark → rule engine;<br/>evaluations, alerts, outbox events --> DB
     API -- acknowledge / resolve alerts --> DB
-    AL -- escalation timers; outbox → notifications<br/>(log or .eml sandbox) --> DB
+    AL -- escalation timers; outbox → notify jobs<br/>(retries, dead-letter) → log or .eml sandbox --> DB
+    API -- pipeline health: lag, counters,<br/>jobs, quiet sensors --> DB
+    OTEL[OTLP collector<br/>optional]
+    ING & EV & AL & API -. metrics + traces,<br/>COLDTRACE_OTEL=otlp .-> OTEL
 ```
 
 The target architecture, with the evaluator and worker, is in the

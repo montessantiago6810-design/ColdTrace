@@ -6,6 +6,12 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // WriteResult counts what happened to the readings of one batch.
@@ -47,6 +53,11 @@ type Options struct {
 	// delivers them again.
 	ShutdownTimeout time.Duration
 	Logger          *slog.Logger
+	// MeterProvider / TracerProvider default to the otel globals.
+	MeterProvider  metric.MeterProvider
+	TracerProvider trace.TracerProvider
+	// Now is the clock used for the ingest lag (default time.Now).
+	Now func() time.Time
 }
 
 func (o *Options) defaults() {
@@ -68,6 +79,15 @@ func (o *Options) defaults() {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
+	if o.MeterProvider == nil {
+		o.MeterProvider = otel.GetMeterProvider()
+	}
+	if o.TracerProvider == nil {
+		o.TracerProvider = otel.GetTracerProvider()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
 }
 
 // Stats are cumulative counters.
@@ -82,12 +102,37 @@ type Ingestor struct {
 	in   chan Message
 
 	received, inserted, duplicates, unknown, rejected, batches, writeErrors atomic.Int64
+
+	tracer        trace.Tracer
+	readings      metric.Int64Counter
+	lag           metric.Float64Histogram
+	batchDuration metric.Float64Histogram
 }
+
+const instrumentation = "github.com/montessantiago6810-design/coldtrace/internal/ingest"
+
+var (
+	outcomeInserted  = metric.WithAttributes(attribute.String("outcome", "inserted"))
+	outcomeDuplicate = metric.WithAttributes(attribute.String("outcome", "duplicate"))
+	outcomeDropped   = metric.WithAttributes(attribute.String("outcome", "dropped"))
+	outcomeRejected  = metric.WithAttributes(attribute.String("outcome", "rejected"))
+)
 
 // New returns an Ingestor. Call Run to start it.
 func New(sink Sink, opts Options) *Ingestor {
 	opts.defaults()
-	return &Ingestor{sink: sink, opts: opts, in: make(chan Message, 2*opts.BatchSize)}
+	i := &Ingestor{sink: sink, opts: opts, in: make(chan Message, 2*opts.BatchSize)}
+	meter := opts.MeterProvider.Meter(instrumentation)
+	// Instrument creation only fails for invalid names, which are constants.
+	i.readings, _ = meter.Int64Counter("coldtrace.ingest.readings",
+		metric.WithDescription("Readings by outcome: inserted, duplicate, dropped (unknown or revoked device), rejected (invalid message)."),
+		metric.WithUnit("{reading}"))
+	i.lag, _ = meter.Float64Histogram("coldtrace.ingest.lag",
+		metric.WithDescription("Time from a reading's measurement to its commit."), metric.WithUnit("s"))
+	i.batchDuration, _ = meter.Float64Histogram("coldtrace.ingest.batch.duration",
+		metric.WithDescription("Time to store one batch, retries included."), metric.WithUnit("s"))
+	i.tracer = opts.TracerProvider.Tracer(instrumentation)
+	return i
 }
 
 // ErrStopped is returned by Submit once the ingestor no longer accepts work.
@@ -108,7 +153,10 @@ func (i *Ingestor) Submit(ctx context.Context, m Message) error {
 
 // Reject records a message that failed validation. The caller acks it:
 // redelivering a malformed payload would never succeed.
-func (i *Ingestor) Reject() { i.rejected.Add(1) }
+func (i *Ingestor) Reject() {
+	i.rejected.Add(1)
+	i.readings.Add(context.Background(), 1, outcomeRejected)
+}
 
 // Stats returns the counters.
 func (i *Ingestor) Stats() Stats {
@@ -195,11 +243,15 @@ func (i *Ingestor) flush(ctx context.Context, batch []Message) error {
 	for k, m := range batch {
 		readings[k] = m.Reading
 	}
+	ctx, span := i.tracer.Start(ctx, "ingest batch", trace.WithAttributes(attribute.Int("coldtrace.readings", len(readings))))
+	defer span.End()
+	began := time.Now()
 	wait := i.opts.RetryMin
 	for {
 		start := time.Now()
 		res, err := i.sink.WriteBatch(ctx, readings)
 		if err == nil {
+			i.observe(ctx, readings, res, time.Since(began))
 			for _, m := range batch {
 				if m.Ack != nil {
 					m.Ack()
@@ -216,7 +268,9 @@ func (i *Ingestor) flush(ctx context.Context, batch []Message) error {
 			return nil
 		}
 		i.writeErrors.Add(1)
+		span.AddEvent("write failed")
 		if ctx.Err() != nil {
+			span.SetStatus(codes.Error, "not stored")
 			return ctx.Err()
 		}
 		i.opts.Logger.Warn("write batch failed; retrying",
@@ -227,5 +281,27 @@ func (i *Ingestor) flush(ctx context.Context, batch []Message) error {
 			return ctx.Err()
 		}
 		wait = min(2*wait, i.opts.RetryMax)
+	}
+}
+
+// observe records the metrics of a stored batch. The lag is measured for
+// every reading of the batch that is new; duplicates and dropped readings
+// say nothing about how late fresh data is.
+func (i *Ingestor) observe(ctx context.Context, readings []Reading, res WriteResult, took time.Duration) {
+	i.readings.Add(ctx, int64(res.Inserted), outcomeInserted)
+	i.readings.Add(ctx, int64(res.Duplicates), outcomeDuplicate)
+	i.readings.Add(ctx, int64(res.UnknownDevice), outcomeDropped)
+	i.batchDuration.Record(ctx, took.Seconds())
+	if res.Inserted == 0 {
+		return
+	}
+	now := i.opts.Now()
+	// The sink does not say which readings were new; with no duplicates or
+	// drops all of them were, otherwise the lag is not attributable.
+	if res.Inserted != len(readings) {
+		return
+	}
+	for _, r := range readings {
+		i.lag.Record(ctx, max(0, now.Sub(r.MeasuredAt).Seconds()))
 	}
 }

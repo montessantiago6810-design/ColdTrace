@@ -118,3 +118,28 @@ func TestWriteJSONEncodingFailure(t *testing.T) {
 		t.Fatalf("status %d, want 500", rr.Code)
 	}
 }
+
+func TestWriteJSONVerbatimKeepsRawBytes(t *testing.T) {
+	raw := json.RawMessage(`{"title":"<A> & B"}`)
+	rr := httptest.NewRecorder()
+	WriteJSONVerbatim(rr, http.StatusOK, map[string]any{"snapshot": raw, "note": "x<y"})
+	if rr.Body.String() != "{\"note\":\"x<y\",\"snapshot\":{\"title\":\"<A> & B\"}}\n" {
+		t.Fatalf("body %q", rr.Body.String())
+	}
+	if rr.Header().Get("X-Content-Type-Options") != "nosniff" || rr.Header().Get("Content-Type") != "application/json" ||
+		rr.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("headers %v", rr.Header())
+	}
+	// WriteJSON escapes the same bytes, which is why cases need the other.
+	rr = httptest.NewRecorder()
+	WriteJSON(rr, http.StatusOK, map[string]any{"snapshot": raw})
+	if !strings.Contains(rr.Body.String(), `\u003cA\u003e`) {
+		t.Fatalf("WriteJSON body %q", rr.Body.String())
+	}
+
+	rr = httptest.NewRecorder()
+	WriteJSONVerbatim(rr, http.StatusOK, map[string]any{"bad": make(chan int)})
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d, want 500", rr.Code)
+	}
+}

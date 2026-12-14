@@ -59,6 +59,24 @@ type AlertEvent struct {
 	At      time.Time
 }
 
+// Incident case files with a frozen, hashed evidence snapshot (internal/cases).
+type Case struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	Number         int32
+	ShipmentID     uuid.UUID
+	AlertID        *uuid.UUID
+	Title          string
+	Note           pgtype.Text
+	SnapshotFormat string
+	// Exact JSON bytes of the evidence snapshot; hashed as stored, never re-encoded.
+	Snapshot       []byte
+	SnapshotSha256 string
+	Readings       int32
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
 type Device struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID
@@ -111,6 +129,37 @@ type EvaluationState struct {
 	PostCloseReadings int32
 	PostCloseFirstAt  *time.Time
 	CheckedAt         *time.Time
+}
+
+// Readings received per organization and UTC hour, split by what the writer did with them.
+type IngestCounter struct {
+	OrgID      uuid.UUID
+	Hour       time.Time
+	Received   int64
+	Inserted   int64
+	Duplicates int64
+	// Readings for a device that is unknown in the organization or revoked.
+	Dropped int64
+}
+
+// Postgres-backed job queue with retries and dead-lettering (internal/jobs, internal/store/jobs.go).
+type Job struct {
+	ID        int64
+	OrgID     uuid.UUID
+	Kind      string
+	DedupeKey string
+	Payload   []byte
+	Status    string
+	// Attempts started so far; incremented when a worker claims the job.
+	Attempts    int32
+	MaxAttempts int32
+	RunAfter    time.Time
+	LeaseOwner  pgtype.Text
+	LeaseUntil  *time.Time
+	LastError   pgtype.Text
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	FinishedAt  *time.Time
 }
 
 type Membership struct {

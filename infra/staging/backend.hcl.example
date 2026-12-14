@@ -1,0 +1,6 @@
+# Copy to backend.hcl (gitignored); terraform init -backend-config=backend.hcl
+bucket       = "example-coldtrace-terraform-state"
+key          = "staging/terraform.tfstate"
+region       = "eu-central-1"
+encrypt      = true
+use_lockfile = true

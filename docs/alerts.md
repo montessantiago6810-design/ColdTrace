@@ -74,21 +74,49 @@ An alert nobody acknowledged moves up a level on a timer measured from
 
 ## Notifications
 
-`cmd/alerter` relays `outbox_events` after each escalation pass:
+After each escalation pass `cmd/alerter` moves the pending `outbox_events`
+into **notify jobs** and runs the due jobs (`internal/jobs`, migration
+00010):
 
 | Event | Notification |
 |---|---|
 | `alert.opened` | Level 0 roles |
-| `alert.escalated` | The level's roles — skipped if the alert was acknowledged or resolved before the event was relayed |
+| `alert.escalated` | The level's roles — skipped if the alert was acknowledged or resolved before the job ran |
 | `shipment.post_close_data` | Quality reviewers (readings arrived after the close) |
 | `alert.acknowledged`, `alert.resolved` | None (kept for the live stream) |
 
 Recipients are the organization's enabled members holding any of the roles.
-Events are claimed with `FOR UPDATE SKIP LOCKED`, oldest first, and marked
-published only after the adapter accepted them: delivery is **at least
-once**. A failed send leaves the event for the next pass; other events go on.
-An event with no recipient (nobody holds the role) is published with a
-warning.
+
+1. **Queue.** Unpublished events are claimed with `FOR UPDATE SKIP LOCKED`,
+   oldest first; each becomes one `notify` job (dedupe key `outbox:<event
+   id>`, payload = a copy of the event) and is marked published in the same
+   transaction. An event therefore becomes exactly one job, even with
+   several alerters.
+2. **Run.** Due jobs are claimed under a lease (`lease_owner`,
+   `lease_until`, default 2 min) and the attempt is counted. The handler
+   builds the notification and hands it to the adapter (1 min timeout).
+3. **Outcome.** Success → `succeeded`. A failure (database, adapter) →
+   `queued` again after an exponential backoff of 30 s, 1 min, 2 min, … up
+   to 30 min, with the error kept as one line in `last_error`. After
+   `COLDTRACE_NOTIFY_MAX_ATTEMPTS` attempts (default 8, about 1 h of
+   retries), or at once for errors no retry can fix (an event payload that
+   does not decode, an alert that does not exist), the job is **dead**.
+4. **Crash.** A worker that stops mid-job leaves an expired lease; the next
+   claim takes the job over (a new attempt). An expired lease on the last
+   attempt makes the job dead. A worker's late outcome after a takeover is
+   refused (the lease belongs to someone else).
+
+Delivery stays **at least once**: a handler that sent the message but died
+before recording success is run again (the mailbox adapter overwrites the
+same file). One undeliverable event no longer holds up the others, and dead
+jobs are listed on the pipeline page (`GET …/pipeline`), where a site
+manager can retry one (`POST …/pipeline/jobs/{id}/retry`: due now, at least
+three more attempts, never fewer than it had left). An event with no
+recipient (nobody holds the role) succeeds with a warning.
+
+The `jobs` table guards itself: rows are never deleted, kind/dedupe
+key/payload never change, attempts and the attempt limit only grow, a
+succeeded job is final and a dead job can only go back to `queued`.
 
 Adapters (`COLDTRACE_NOTIFY`):
 
@@ -125,13 +153,18 @@ open ones (the old schema has no other status) and drops the history.
 - `internal/store/alerts_integration_test.go` (PostgreSQL): four racing
   alerters raise a level once; catch-up after downtime; six racing
   acknowledgments → one wins; acknowledged alerts never escalate; guard
-  trigger and CHECK refusals; two relays drain the outbox once into one
-  mailbox with the right recipients.
+  trigger and CHECK refusals; two alerters queue the outbox once and
+  deliver each job once into one mailbox with the right recipients.
+- `internal/jobs`: backoff, error text, permanent errors, retries →
+  dead-letter, panics and timeouts, lease takeover, lost leases, metrics.
+- `internal/store/jobs_integration_test.go` (PostgreSQL): retry schedule,
+  dead-letter, organization-scoped requeue, a missing alert dies at once,
+  six workers claim six jobs once each, lease expiry and takeover, the
+  `jobs` guard trigger and CHECKs.
 
 ## Known limits
 
-- An event whose notification keeps failing is retried on every pass; there
-  is no attempt counter or dead-letter state yet.
+- Only the alerter uses the job queue so far.
 - Escalation steps are global, not per organization or product profile.
 - Real email delivery (SMTP or a provider) is not implemented; the mailbox
   adapter is a sandbox.

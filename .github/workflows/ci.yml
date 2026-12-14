@@ -149,3 +149,44 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  staging:
+    name: Staging Terraform and images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.13.4
+      # No backend and no cloud credentials: the tests plan against mocked providers.
+      - name: Terraform format, validate and test
+        working-directory: infra/staging
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+      - name: Build the staging images
+        run: |
+          for target in go broker web; do
+            docker build --target "$target" -t "coldtrace-$target" .
+          done
+      - name: Images start
+        run: |
+          docker run --rm coldtrace-go sh -ec 'for b in api ingestor evaluator alerter migrate seed simulator predeploy soak; do command -v "coldtrace-$b"; done; id -u'
+          # Staging refuses a database connection that may fall back to plain text.
+          out=$(docker run --rm -e COLDTRACE_ENV=staging -e COLDTRACE_DATABASE_URL=postgres://u:p@db.internal/ct coldtrace-go coldtrace-migrate status 2>&1 || true)
+          echo "$out" | grep -q 'needs sslmode=require'
+          docker run -d --name broker -e MQTT_ADMIN_USERNAME=ci-admin -e MQTT_ADMIN_PASSWORD=ci-admin-password-0123456789 coldtrace-broker
+          docker run -d --name web -p 127.0.0.1:3000:3000 -e ORIGIN=http://127.0.0.1:3000 coldtrace-web
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/healthz | grep -qx ok
+          for _ in $(seq 1 10); do
+            docker exec broker mosquitto_sub -h 127.0.0.1 -u ci-admin -P ci-admin-password-0123456789 -t '$SYS/broker/uptime' -C 1 -W 3 && break
+            sleep 1
+          done
+          docker exec broker mosquitto_sub -h 127.0.0.1 -u ci-admin -P ci-admin-password-0123456789 -t '$SYS/broker/uptime' -C 1 -W 3
+      - name: Container logs
+        if: failure()
+        run: docker logs broker; docker logs web

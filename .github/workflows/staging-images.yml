@@ -1,0 +1,35 @@
+name: Staging images
+
+# Builds the three staging images for one commit and pushes them to GHCR,
+# tagged with the full commit SHA (the only tag infra/staging accepts).
+# Deploying is a separate, reviewed `terraform apply -var image_tag=<sha>`
+# (docs/operations/staging.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    name: Build and push
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        env:
+          REPOSITORY: ghcr.io/${{ github.repository_owner }}
+          TAG: ${{ github.sha }}
+        run: |
+          repo="$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          for target in go broker web; do
+            docker build --target "$target" -t "$repo/coldtrace-$target:$TAG" .
+            docker push "$repo/coldtrace-$target:$TAG"
+          done

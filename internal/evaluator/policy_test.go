@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/montessantiago6810-design/coldtrace/internal/rules"
 )
@@ -230,7 +233,8 @@ func (f *fakeStore) Step(_ context.Context, id uuid.UUID, _ time.Time, _ Policy)
 	if id == f.fail {
 		return StepResult{}, errors.New("boom")
 	}
-	return StepResult{Evaluated: true, Trigger: TriggerWatermark, AlertsOpened: 1}, nil
+	wm := t0.Add(-7 * time.Minute)
+	return StepResult{Evaluated: true, Trigger: TriggerWatermark, AlertsOpened: 1, Watermark: &wm}, nil
 }
 
 func TestRunOnceSkipsFailingAssignment(t *testing.T) {
@@ -242,5 +246,36 @@ func TestRunOnceSkipsFailingAssignment(t *testing.T) {
 	}
 	if s := w.Stats(); fs.steps != 3 || s.Evaluations != 2 || s.AlertsOpened != 2 || s.Errors != 1 {
 		t.Fatalf("steps %d, stats %+v", fs.steps, s)
+	}
+}
+
+func TestRunOnceRecordsLagAndSteps(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	fs := &fakeStore{due: []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}}
+	fs.fail = fs.due[1]
+	w := New(fs, DefaultPolicy(), func() time.Time { return t0 }, nil).
+		WithTelemetry(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), noop.NewTracerProvider())
+	_ = w.RunOnce(context.Background())
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]int64{}
+	var lag metricdata.HistogramDataPoint[float64]
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			switch m.Name {
+			case "coldtrace.evaluator.steps":
+				for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
+					v, _ := dp.Attributes.Value("outcome")
+					steps[v.AsString()] = dp.Value
+				}
+			case "coldtrace.evaluator.lag":
+				lag = m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+			}
+		}
+	}
+	if steps["ok"] != 2 || steps["error"] != 1 || lag.Count != 2 || lag.Sum != 840 {
+		t.Fatalf("steps %v, lag count %d sum %v", steps, lag.Count, lag.Sum)
 	}
 }

@@ -1,12 +1,15 @@
 // Command seed loads the fictional demo organizations and accounts.
 //
 // The password for every demo account comes from COLDTRACE_DEMO_PASSWORD
-// (12+ characters). Seeding is refused in staging and production.
+// (12+ characters). Seeding is refused in production, and in staging unless
+// -allow-staging is given: the staging demo runs on the same fictional
+// organizations, but nobody should get them there by accident.
 package main
 
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -25,12 +28,15 @@ func main() {
 }
 
 func run() error {
+	allowStaging := flag.Bool("allow-staging", false, "also seed when COLDTRACE_ENV is staging (never production)")
+	flag.Parse()
+
 	cfg, err := config.Load(os.LookupEnv)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	if cfg.Env != "local" && cfg.Env != "test" {
-		return fmt.Errorf("demo accounts are only seeded when COLDTRACE_ENV is local or test (got %s)", cfg.Env)
+	if err := seedAllowed(cfg.Env, *allowStaging); err != nil {
+		return err
 	}
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
@@ -61,4 +67,18 @@ func run() error {
 		}
 	}
 	return nil
+}
+
+// seedAllowed decides whether demo accounts may be created in env.
+func seedAllowed(env string, allowStaging bool) error {
+	switch {
+	case env == "local" || env == "test":
+		return nil
+	case env == "staging" && allowStaging:
+		return nil
+	case env == "staging":
+		return errors.New("demo accounts are seeded in staging only with -allow-staging")
+	default:
+		return fmt.Errorf("demo accounts are never seeded when COLDTRACE_ENV is %s", env)
+	}
 }

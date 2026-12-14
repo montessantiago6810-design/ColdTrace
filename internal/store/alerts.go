@@ -266,50 +266,6 @@ func (s *AlertStore) escalateOne(ctx context.Context, id uuid.UUID, p alerts.Esc
 	return raised, nil
 }
 
-// PublishPending implements alerts.RelayStore.
-func (s *AlertStore) PublishPending(ctx context.Context, limit int, now time.Time,
-	handle func(context.Context, alerts.OutboxEvent) error,
-) (int, error) {
-	published := 0
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		published = 0
-		rows, err := tx.Query(ctx, `SELECT id, org_id, type, aggregate_type, aggregate_id, payload, created_at
-			FROM outbox_events WHERE published_at IS NULL
-			ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, limit)
-		if err != nil {
-			return fmt.Errorf("pending events: %w", err)
-		}
-		events, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (alerts.OutboxEvent, error) {
-			var e alerts.OutboxEvent
-			err := row.Scan(&e.ID, &e.OrgID, &e.Type, &e.AggregateType, &e.AggregateID, &e.Payload, &e.CreatedAt)
-			e.CreatedAt = e.CreatedAt.UTC()
-			return e, err
-		})
-		if err != nil {
-			return fmt.Errorf("pending events: %w", err)
-		}
-		var done []int64
-		for _, e := range events {
-			if ctx.Err() != nil {
-				break
-			}
-			if handle(ctx, e) == nil {
-				done = append(done, e.ID)
-			}
-		}
-		if len(done) == 0 {
-			return nil
-		}
-		tag, err := tx.Exec(ctx, `UPDATE outbox_events SET published_at = $2 WHERE id = ANY($1) AND published_at IS NULL`, done, now)
-		if err != nil {
-			return fmt.Errorf("mark published: %w", err)
-		}
-		published = int(tag.RowsAffected())
-		return nil
-	})
-	return published, err
-}
-
 // Recipients implements alerts.RelayStore.
 func (s *AlertStore) Recipients(ctx context.Context, orgID uuid.UUID, roles []auth.Role) ([]alerts.Recipient, error) {
 	names := make([]string, len(roles))

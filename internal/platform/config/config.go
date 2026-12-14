@@ -70,6 +70,14 @@ type Config struct {
 	// NotifyMailboxDir).
 	Notify           string
 	NotifyMailboxDir string
+	// NotifyMaxAttempts is the number of delivery attempts of one
+	// notification job before it is dead-lettered.
+	NotifyMaxAttempts int
+
+	// Telemetry is "none" (default) or "otlp": OpenTelemetry metrics and
+	// traces exported over OTLP/HTTP to the endpoint in the standard
+	// OTEL_EXPORTER_OTLP_* variables.
+	Telemetry string
 }
 
 // RequireIngest reports what cmd/ingestor needs and is missing.
@@ -121,6 +129,9 @@ func Defaults() Config {
 		AlertBatch:         100,
 		AlertEscalateAfter: []time.Duration{15 * time.Minute, time.Hour},
 		Notify:             "log",
+		NotifyMaxAttempts:  8,
+
+		Telemetry: "none",
 	}
 }
 
@@ -185,6 +196,8 @@ func Load(lookup LookupFunc) (Config, error) {
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
 			errs = append(errs, errors.New("COLDTRACE_DATABASE_URL: must be a postgres:// URL with a host"))
+		} else if msg := databaseTLSProblem(cfg.Env, u); msg != "" {
+			errs = append(errs, errors.New("COLDTRACE_DATABASE_URL: "+msg))
 		} else {
 			cfg.DatabaseURL = v
 		}
@@ -195,11 +208,45 @@ func Load(lookup LookupFunc) (Config, error) {
 	errs = append(errs, loadIngest(lookup, &cfg)...)
 	errs = append(errs, loadEval(lookup, &cfg)...)
 	errs = append(errs, loadAlerts(lookup, &cfg)...)
+	if v, ok := get(lookup, "COLDTRACE_OTEL"); ok {
+		switch v {
+		case "none", "otlp":
+			cfg.Telemetry = v
+		default:
+			errs = append(errs, fmt.Errorf("COLDTRACE_OTEL: must be none or otlp, got %q", v))
+		}
+	}
 
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// databaseTLSProblem explains why a database URL is refused in staging and
+// production: outside loopback the connection must be encrypted, and libpq's
+// default (prefer) silently falls back to plain text. Local and test runs
+// accept any sslmode.
+func databaseTLSProblem(env string, u *url.URL) string {
+	if env != "staging" && env != "production" {
+		return ""
+	}
+	if host := u.Hostname(); host == "localhost" || isLoopback(host) {
+		return ""
+	}
+	switch mode := u.Query().Get("sslmode"); mode {
+	case "require", "verify-ca", "verify-full":
+		return ""
+	case "":
+		return fmt.Sprintf("%s needs sslmode=require, verify-ca or verify-full for a remote database", env)
+	default:
+		return fmt.Sprintf("%s needs sslmode=require, verify-ca or verify-full for a remote database, got %q", env, mode)
+	}
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // get returns a trimmed value; empty values count as unset.
@@ -403,6 +450,14 @@ func loadAlerts(lookup LookupFunc, cfg *Config) []error {
 	}
 	if v, ok := get(lookup, "COLDTRACE_NOTIFY_MAILBOX_DIR"); ok {
 		cfg.NotifyMailboxDir = v
+	}
+	if v, ok := get(lookup, "COLDTRACE_NOTIFY_MAX_ATTEMPTS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 20 {
+			errs = append(errs, fmt.Errorf("COLDTRACE_NOTIFY_MAX_ATTEMPTS: must be an integer between 1 and 20, got %q", v))
+		} else {
+			cfg.NotifyMaxAttempts = n
+		}
 	}
 	if cfg.Notify == "mailbox" && cfg.NotifyMailboxDir == "" {
 		errs = append(errs, errors.New("COLDTRACE_NOTIFY_MAILBOX_DIR: required when COLDTRACE_NOTIFY=mailbox"))

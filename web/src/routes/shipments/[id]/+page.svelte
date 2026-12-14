@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import ReadingsChart from '#lib/ReadingsChart.svelte';
+	import { shortHash, type CaseForm } from '#lib/cases.ts';
 	import {
 		formatTemp,
 		formatUtc,
@@ -15,7 +16,9 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	type Result = {
-		action?: 'assign' | 'end';
+		action?: 'assign' | 'end' | 'openCase';
+		caseValues?: CaseForm;
+		caseFields?: Record<string, string>;
 		values?: AssignmentForm;
 		fields?: Record<string, string>;
 		message?: string;
@@ -26,6 +29,9 @@
 	const result = $derived((form ?? null) as Result | null);
 	const values = $derived(result?.action === 'assign' ? result.values : undefined);
 	const fields = $derived(result?.action === 'assign' ? (result.fields ?? {}) : {});
+	const caseValues = $derived(result?.action === 'openCase' ? result.caseValues : undefined);
+	const caseFields = $derived(result?.action === 'openCase' ? (result.caseFields ?? {}) : {});
+	const casedAlerts = $derived(new Set((data.cases ?? []).map((c) => c.alertId).filter((id) => id !== null)));
 	const s = $derived(data.shipment);
 	const limits = $derived(s.profile.limits);
 	const orgQ = $derived(`org=${encodeURIComponent(data.org.slug)}`);
@@ -171,6 +177,56 @@
 		</div>
 	{/if}
 </section>
+
+{#if data.cases !== null || data.canOpenCase}
+	<section aria-labelledby="cases">
+		<h2 id="cases">Case files</h2>
+		{#if data.cases && data.cases.length > 0}
+			<ul class="card">
+				{#each data.cases as c (c.id)}
+					<li>
+						<a href="/cases/{c.id}?{orgQ}">{c.reference}</a>: {c.title} — opened {formatUtc(c.createdAt)} by {c.createdByName},
+						snapshot <code title={c.snapshotSha256}>{shortHash(c.snapshotSha256)}</code>
+					</li>
+				{/each}
+			</ul>
+		{:else if data.cases}
+			<p class="card">No case has been opened for this shipment.</p>
+		{/if}
+		{#if data.canOpenCase}
+			<div class="card">
+				<h3>Open a case</h3>
+				<p>Opening a case freezes the readings, rule evaluation, alerts and limits shown now, with a SHA-256 of the frozen data.</p>
+				<form method="POST" action="?/openCase" novalidate>
+					<input type="hidden" name="org" value={data.org.slug} />
+					<label>
+						Alert (optional)
+						<select name="alertId" value={caseValues?.alertId ?? ''} aria-invalid={caseFields.alertId ? 'true' : undefined} aria-describedby={caseFields.alertId ? 'case-alert-error' : undefined}>
+							<option value="">No specific alert</option>
+							{#each data.alertOptions as a (a.id)}
+								<option value={a.id} disabled={casedAlerts.has(a.id)}>
+									{a.ruleText} since {formatUtc(a.episodeStart)} ({a.status}){casedAlerts.has(a.id) ? ' — has a case' : ''}
+								</option>
+							{/each}
+						</select>
+						{#if caseFields.alertId}<span id="case-alert-error" class="field-error">{caseFields.alertId}</span>{/if}
+					</label>
+					<label>
+						Title
+						<input name="title" maxlength="200" required value={caseValues?.title ?? ''} aria-invalid={caseFields.title ? 'true' : undefined} aria-describedby={caseFields.title ? 'case-title-error' : undefined} />
+						{#if caseFields.title}<span id="case-title-error" class="field-error">{caseFields.title}</span>{/if}
+					</label>
+					<label>
+						Note (optional)
+						<textarea name="note" rows="3" maxlength="2000" aria-invalid={caseFields.note ? 'true' : undefined} aria-describedby={caseFields.note ? 'case-note-error' : undefined}>{caseValues?.note ?? ''}</textarea>
+						{#if caseFields.note}<span id="case-note-error" class="field-error">{caseFields.note}</span>{/if}
+					</label>
+					<button type="submit">Open case</button>
+				</form>
+			</div>
+		{/if}
+	</section>
+{/if}
 
 <section aria-labelledby="route">
 	<h2 id="route">Route</h2>

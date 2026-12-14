@@ -46,13 +46,23 @@ const (
 	PermAlertsRead        Permission = "alerts:read"
 	PermAlertsAcknowledge Permission = "alerts:acknowledge"
 	PermAlertsResolve     Permission = "alerts:resolve"
+	// Cases: quality reviewers and site managers open case files; auditors
+	// read them.
+	PermCasesRead   Permission = "cases:read"
+	PermCasesCreate Permission = "cases:create"
+
+	// Pipeline health: lag, dropped readings, stale sensors and the
+	// notification job queue; manage = retry dead-lettered jobs.
+	PermPipelineRead   Permission = "pipeline:read"
+	PermPipelineManage Permission = "pipeline:manage"
 )
 
 // Permissions lists every permission in a stable order.
 var Permissions = []Permission{
 	PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite,
 	PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsWrite, PermShipmentsClose,
-	PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve,
+	PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate,
+	PermPipelineRead, PermPipelineManage,
 }
 
 // matrix maps each permission to the roles that hold it. Anything not
@@ -72,6 +82,12 @@ var matrix = map[Permission][]Role{
 	PermAlertsRead:        {RoleDispatcher, RoleQualityReviewer, RoleSiteManager, RoleAuditor},
 	PermAlertsAcknowledge: {RoleDispatcher, RoleQualityReviewer, RoleSiteManager},
 	PermAlertsResolve:     {RoleQualityReviewer, RoleSiteManager},
+
+	PermCasesRead:   {RoleQualityReviewer, RoleSiteManager, RoleAuditor},
+	PermCasesCreate: {RoleQualityReviewer, RoleSiteManager},
+
+	PermPipelineRead:   {RoleDispatcher, RoleSiteManager, RoleDeviceAdmin},
+	PermPipelineManage: {RoleSiteManager},
 }
 
 // Allows reports whether any of roles grants perm.
