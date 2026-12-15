@@ -202,6 +202,34 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	}, nil
 }
 
+// Reauthenticate checks the principal's password again (step-up) before a
+// decision that must be signed by the person at the keyboard, not just by
+// whoever holds an open session. It returns ErrInvalidCredentials for a
+// wrong password or a disabled or changed account, after the same hashing
+// work in every case.
+func (s *Service) Reauthenticate(ctx context.Context, p Principal, password string) error {
+	if len(password) > MaxPasswordLen || p.UserID == uuid.Nil {
+		_, _ = VerifyPassword(s.dummy(), password)
+		return ErrInvalidCredentials
+	}
+	user, err := s.store.UserByEmail(ctx, NormalizeEmail(p.Email))
+	switch {
+	case errors.Is(err, ErrInvalidCredentials):
+		_, _ = VerifyPassword(s.dummy(), password)
+		return ErrInvalidCredentials
+	case err != nil:
+		return err
+	}
+	ok, err := VerifyPassword(user.PasswordHash, password)
+	if err != nil {
+		return fmt.Errorf("auth: stored hash for user %s: %w", user.ID, err)
+	}
+	if !ok || user.Disabled || user.ID != p.UserID {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
 // Logout revokes the principal's session.
 func (s *Service) Logout(ctx context.Context, p Principal) error {
 	return s.store.RevokeSession(ctx, p.tokenHash, s.now().UTC())

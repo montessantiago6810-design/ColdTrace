@@ -81,7 +81,8 @@ func run() error {
 		opts.Shipments = shipments.NewService(store.NewShipmentStore(pool), nil)
 		opts.Backfill = store.NewBackfillStore(pool)
 		opts.Alerts = alerts.NewService(store.NewAlertStore(pool), nil)
-		opts.Cases = cases.NewService(store.NewCaseStore(pool), nil)
+		caseStore := store.NewCaseStore(pool)
+		opts.Cases = cases.NewService(caseStore, nil).WithDispositions(caseStore)
 		opts.Drafts = ai.NewDraftService(opts.Cases, store.NewDraftStore(pool), ai.Settings{
 			Model: summarizer(cfg), Timeout: cfg.AITimeout, DailyLimit: cfg.AIDailyDrafts, Logger: logger,
 		})

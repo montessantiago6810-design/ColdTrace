@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { COLDTRACE_API_URL } from '$app/env/private';
 import { apiBaseUrl } from '#lib/api.ts';
 import { toCaseDetail } from '#lib/cases.ts';
+import { isDecision, dispositionMessages, toDisposition } from '#lib/dispositions.ts';
 import { toDraft, toDraftList, toFacts } from '#lib/drafts.ts';
 import { callApi } from '#lib/server/coldtrace.ts';
 import { orgsWith, pickOrg } from '#lib/session.ts';
@@ -18,10 +19,11 @@ export const load: PageServerLoad = async ({ locals, url, params, fetch }) => {
 
 	const path = `/api/v1/orgs/${encodeURIComponent(org.orgSlug)}/cases/${params.id}`;
 	const opts = { auth: locals.credentials, timeoutMs: 15000 };
-	const [res, factsRes, draftsRes] = await Promise.all([
+	const [res, factsRes, draftsRes, dispRes] = await Promise.all([
 		callApi<unknown>(fetch, base(), path, opts),
 		callApi<unknown>(fetch, base(), path + '/facts', opts),
-		callApi<unknown>(fetch, base(), path + '/ai-drafts', opts)
+		callApi<unknown>(fetch, base(), path + '/ai-drafts', opts),
+		callApi<unknown>(fetch, base(), path + '/disposition', opts)
 	]);
 	if (!res.ok) {
 		if (res.error.status === 401) redirect(303, '/login');
@@ -37,7 +39,11 @@ export const load: PageServerLoad = async ({ locals, url, params, fetch }) => {
 		drafts: drafts?.drafts ?? null,
 		aiEnabled: drafts?.enabled ?? false,
 		canRequest: org.permissions.includes('summaries:request'),
-		canReview: org.permissions.includes('summaries:review')
+		canReview: org.permissions.includes('summaries:review'),
+		disposition: dispRes.ok ? toDisposition(dispRes.data) : null,
+		// null when the disposition could not be loaded (not just missing).
+		dispositionLoaded: dispRes.ok || dispRes.error.code === 'no_disposition',
+		canDispose: org.permissions.includes('cases:dispose')
 	};
 };
 
@@ -55,6 +61,39 @@ const messages: Record<string, string> = {
 };
 
 export const actions: Actions = {
+	dispose: async ({ locals, request, params, fetch }) => {
+		if (!locals.credentials) redirect(303, '/login');
+		const form = await request.formData();
+		const slug = String(form.get('org') ?? '');
+		const org = orgsWith(locals.user, 'cases:dispose').find((m) => m.orgSlug === slug) ?? null;
+		const decision = String(form.get('decision') ?? '');
+		const rationale = String(form.get('rationale') ?? '');
+		const snapshotSha256 = String(form.get('snapshotSha256') ?? '');
+		const password = String(form.get('password') ?? '');
+		if (!org || !idRe.test(params.id)) return fail(403, { action: 'dispose', message: 'You cannot record dispositions here.' });
+		// The password is never sent back to the page.
+		const keep = { decision: isDecision(decision) ? decision : null, rationale };
+		if (!isDecision(decision) || rationale.trim() === '' || password === '') {
+			return fail(422, { action: 'dispose', ...keep, message: 'Choose a decision, write the rationale and re-enter your password.' });
+		}
+		const res = await callApi<unknown>(fetch, base(), `/api/v1/orgs/${encodeURIComponent(org.orgSlug)}/cases/${params.id}/disposition`, {
+			method: 'POST',
+			auth: locals.credentials,
+			body: { decision, rationale, snapshotSha256, password },
+			timeoutMs: 15000
+		});
+		if (!res.ok) {
+			if (res.error.status === 401) redirect(303, '/login');
+			return fail(res.error.status, {
+				action: 'dispose',
+				...keep,
+				message: dispositionMessages[res.error.code] ?? 'The decision could not be recorded.',
+				requestId: res.error.requestId
+			});
+		}
+		return { action: 'dispose', recorded: true };
+	},
+
 	draft: async ({ locals, request, params, fetch }) => {
 		if (!locals.credentials) redirect(303, '/login');
 		const form = await request.formData();

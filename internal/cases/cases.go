@@ -128,8 +128,9 @@ type Store interface {
 
 // Service validates input and verifies snapshots on read.
 type Service struct {
-	store Store
-	now   func() time.Time
+	store        Store
+	dispositions DispositionStore
+	now          func() time.Time
 }
 
 // NewService returns a service; now nil means time.Now.

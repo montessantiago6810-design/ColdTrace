@@ -12,7 +12,7 @@ func TestRoleMatrix(t *testing.T) {
 		RoleDispatcher: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermShipmentsWrite,
 			PermAlertsRead, PermAlertsAcknowledge, PermPipelineRead},
 		RoleQualityReviewer: {PermOrgRead, PermDevicesRead, PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsClose,
-			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate, PermSummariesRequest, PermSummariesReview},
+			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate, PermCasesDispose, PermSummariesRequest, PermSummariesReview},
 		RoleSiteManager: {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead,
 			PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate, PermSummariesRequest, PermPipelineRead, PermPipelineManage},
 		RoleAuditor: {PermOrgRead, PermMembersRead, PermDevicesRead, PermProfilesRead, PermShipmentsRead, PermAlertsRead,

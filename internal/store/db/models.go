@@ -101,6 +101,20 @@ type Case struct {
 	CreatedAt      time.Time
 }
 
+// One QA disposition per case, with step-up time and record hash (internal/cases).
+type CaseDisposition struct {
+	ID                uuid.UUID
+	OrgID             uuid.UUID
+	CaseID            uuid.UUID
+	Decision          string
+	Rationale         string
+	SnapshotSha256    string
+	ReauthenticatedAt time.Time
+	DecidedBy         uuid.UUID
+	DecidedAt         time.Time
+	RecordSha256      string
+}
+
 type Device struct {
 	ID               uuid.UUID
 	OrgID            uuid.UUID

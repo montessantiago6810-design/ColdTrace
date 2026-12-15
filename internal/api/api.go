@@ -35,7 +35,8 @@ type Options struct {
 	Shipments *shipments.Service
 	// Alerts enables the alert list, detail, acknowledge and resolve routes.
 	Alerts *alerts.Service
-	// Cases enables the case file routes.
+	// Cases enables the case file routes, the case report and (when the
+	// service has a DispositionStore) QA dispositions.
 	Cases *cases.Service
 	// Drafts enables the facts envelope and AI summary draft routes of
 	// case files (with Cases).
@@ -198,6 +199,10 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/cases", org(auth.PermCasesCreate, ch.create))
 		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}", org(auth.PermCasesRead, ch.get))
 		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/snapshot", org(auth.PermCasesRead, ch.snapshot))
+		disp := &dispositionHandlers{svc: opts.Cases, auth: opts.Auth, limiter: limiter, now: now, logger: logger}
+		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/disposition", org(auth.PermCasesRead, disp.get))
+		mux.Handle("POST /api/v1/orgs/{org}/cases/{id}/disposition", org(auth.PermCasesDispose, disp.create))
+		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/report.csv", org(auth.PermCasesRead, disp.report))
 		if opts.Drafts != nil {
 			dh := &draftHandlers{svc: opts.Drafts, logger: logger}
 			mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/facts", org(auth.PermCasesRead, dh.facts))

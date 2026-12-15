@@ -22,6 +22,7 @@ matrix fails that test until both are updated.
 | `alerts:resolve` — resolve an alert with a note | — | ✅ | ✅ | — | — |
 | `cases:read` — case files and their evidence snapshots | — | ✅ | ✅ | ✅ | — |
 | `cases:create` — open a case (freezes the shipment's evidence) | — | ✅ | ✅ | — | — |
+| `cases:dispose` — record the case's one QA disposition (release, quarantine, reject), re-entering the password | — | ✅ | — | — | — |
 | `summaries:request` — ask the model for an incident summary draft of a case | — | ✅ | ✅ | — | — |
 | `summaries:review` — accept or dismiss an AI summary draft | — | ✅ | — | — | — |
 | `pipeline:read` — pipeline health: ingest lag, dropped readings, evaluator, notification queue, stale sensors | ✅ | — | ✅ | — | ✅ |
@@ -62,6 +63,9 @@ matrix fails that test until both are updated.
 | `POST /api/v1/orgs/{org}/cases` | session + CSRF + membership + `cases:create` |
 | `GET /api/v1/orgs/{org}/cases/{id}/facts` · `/ai-drafts` | session + membership + `cases:read` (unverified snapshot → 409 `snapshot_not_verified`) |
 | `POST /api/v1/orgs/{org}/cases/{id}/ai-drafts` | session + CSRF + membership + `summaries:request` (model off → 503 `ai_disabled`, outage → 503 `model_unavailable`, daily budget → 429 `ai_budget_exhausted`) |
+| `GET /api/v1/orgs/{org}/cases/{id}/disposition` | session + membership + `cases:read` (none yet → 404 `no_disposition`) |
+| `POST /api/v1/orgs/{org}/cases/{id}/disposition` | session + CSRF + membership + `cases:dispose` + the caller's password in the body (wrong → 403 `reauthentication_failed`, too many wrong (sign-in limiter: 10 per 15 min) → 429; another snapshot hash → 409 `snapshot_mismatch`; second decision → 409 `disposition_exists`) |
+| `GET /api/v1/orgs/{org}/cases/{id}/report.csv` | session + membership + `cases:read` (unverified snapshot → 409 `snapshot_not_verified`) |
 | `POST /api/v1/orgs/{org}/cases/{id}/ai-drafts/{draft}/accept` · `/dismiss` | session + CSRF + membership + `summaries:review` (decided or rejected draft → 409 `draft_not_reviewable`) |
 | `GET /api/v1/orgs/{org}/pipeline` | session + membership + `pipeline:read` |
 | `POST /api/v1/orgs/{org}/pipeline/jobs/{id}/retry` | session + CSRF + membership + `pipeline:manage` (another organization's job → 404, not dead → 409 `job_not_dead`) |
