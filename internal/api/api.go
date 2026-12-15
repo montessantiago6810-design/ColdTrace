@@ -41,6 +41,8 @@ type Options struct {
 	// Drafts enables the facts envelope and AI summary draft routes of
 	// case files (with Cases).
 	Drafts *ai.DraftService
+	// Filters enables POST /shipments/filter-suggestions (with Shipments).
+	Filters *ai.FilterService
 	// Board enables GET /board; BoardPolicy defaults to board.DefaultPolicy.
 	Board       BoardSource
 	BoardPolicy board.Policy
@@ -155,6 +157,10 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments", org(auth.PermShipmentsWrite, sh.assign))
 		mux.Handle("POST /api/v1/orgs/{org}/shipments/{id}/assignments/{assignment}/end", org(auth.PermShipmentsWrite, sh.endAssignment))
 		mux.Handle("GET /api/v1/orgs/{org}/shipments/{id}/readings", org(auth.PermShipmentsRead, sh.readings))
+		if opts.Filters != nil {
+			fh := &filterHandlers{svc: opts.Filters, logger: logger}
+			mux.Handle("POST /api/v1/orgs/{org}/shipments/filter-suggestions", org(auth.PermShipmentsRead, fh.suggest))
+		}
 	}
 
 	if opts.Alerts != nil {

@@ -130,6 +130,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Alerts: lifecycle, escalation and notification jobs](docs/alerts.md)
 - [AI incident summaries: facts envelope, validation and review](docs/ai/incident-summaries.md)
+- [Natural-language shipment filters](docs/ai/shipment-filters.md)
 - [Pipeline health: checks, ingest counters, OpenTelemetry, runbook](docs/operations/pipeline-health.md)
 - [Staging: infrastructure, deployment, rollback and credential rotation](docs/operations/staging.md)
 - [Role matrix](docs/security/role-matrix.md)

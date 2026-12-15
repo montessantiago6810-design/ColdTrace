@@ -83,13 +83,32 @@ FOR UPDATE;
 
 -- name: ListShipments :many
 -- Newest first; the keyset cursor is (created_at, id) of the last row.
-SELECT *
+SELECT shipments.*
 FROM shipments
-WHERE org_id = @org_id
-  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
+WHERE shipments.org_id = @org_id
+  AND (sqlc.narg('status')::text IS NULL OR shipments.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('planned_from')::timestamptz IS NULL OR shipments.planned_start >= sqlc.narg('planned_from')::timestamptz)
+  AND (sqlc.narg('planned_before')::timestamptz IS NULL OR shipments.planned_start < sqlc.narg('planned_before')::timestamptz)
+  -- Leg filters match any leg; sites compare trimmed and case-insensitive.
+  AND (sqlc.narg('mode')::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id AND l.mode = sqlc.narg('mode')::text))
+  AND (sqlc.narg('origin')::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id
+          AND lower(btrim(l.origin)) = lower(sqlc.narg('origin')::text)))
+  AND (sqlc.narg('destination')::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id
+          AND lower(btrim(l.destination)) = lower(sqlc.narg('destination')::text)))
+  -- 'any' matches an alert of any rule; otherwise the rule kind.
+  AND (sqlc.narg('alert_rule')::text IS NULL OR EXISTS (
+        SELECT 1 FROM alerts a
+        WHERE a.org_id = shipments.org_id AND a.shipment_id = shipments.id
+          AND (sqlc.narg('alert_rule')::text = 'any' OR a.rule = sqlc.narg('alert_rule')::text)))
   AND (sqlc.narg('after_created_at')::timestamptz IS NULL
-       OR (created_at, id) < (sqlc.narg('after_created_at')::timestamptz, sqlc.narg('after_id')::uuid))
-ORDER BY created_at DESC, id DESC
+       OR (shipments.created_at, shipments.id) < (sqlc.narg('after_created_at')::timestamptz, sqlc.narg('after_id')::uuid))
+ORDER BY shipments.created_at DESC, shipments.id DESC
 LIMIT @max_rows;
 
 -- name: ListShipmentLegs :many

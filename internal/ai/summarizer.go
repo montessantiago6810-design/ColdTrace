@@ -170,8 +170,14 @@ type chatResponse struct {
 
 // Summarize implements Summarizer. Errors never include the answer text.
 func (h *HTTP) Summarize(ctx context.Context, req Request) (Response, error) {
+	return h.complete(ctx, req.System, string(req.Envelope))
+}
+
+// complete sends one system and one user message and returns the first
+// choice. The model gets no tools.
+func (h *HTTP) complete(ctx context.Context, system, user string) (Response, error) {
 	body := chatRequest{Model: h.Model, Temperature: 0, Messages: []chatMessage{
-		{Role: "system", Content: req.System}, {Role: "user", Content: string(req.Envelope)},
+		{Role: "system", Content: system}, {Role: "user", Content: user},
 	}}
 	body.ResponseFormat.Type = "json_object"
 	payload, err := json.Marshal(body)

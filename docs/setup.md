@@ -219,7 +219,7 @@ unset.
 | `COLDTRACE_NOTIFY` | `log` | Notification adapter: `log` (one log line, no addresses) or `mailbox` (email sandbox) |
 | `COLDTRACE_NOTIFY_MAILBOX_DIR` | none | With `mailbox`: directory (created 0700) that receives one `<event id>.eml` file per notification |
 | `COLDTRACE_NOTIFY_MAX_ATTEMPTS` | `8` | Delivery attempts of one notification job before it is dead-lettered, 1–20 (backoff 30 s doubling up to 30 min) |
-| `COLDTRACE_AI_PROVIDER` | `mock` | API: incident summary drafts from `mock`, `hosted` or `local` (OpenAI-compatible) models, or `off`. See `docs/ai/incident-summaries.md` |
+| `COLDTRACE_AI_PROVIDER` | `mock` | API: incident summary drafts and natural-language shipment filters from `mock`, `hosted` or `local` (OpenAI-compatible) models, or `off`. See `docs/ai/incident-summaries.md` and `docs/ai/shipment-filters.md` |
 | `COLDTRACE_AI_BASE_URL` / `COLDTRACE_AI_MODEL` / `COLDTRACE_AI_API_KEY` | — | API: endpoint, model and key for `hosted`/`local` (key required for hosted, https only) |
 | `COLDTRACE_AI_TIMEOUT` | `30s` | API: one model call, 1s–2m |
 | `COLDTRACE_AI_DAILY_DRAFTS` | `50` | API: drafts per organization per UTC day (0 = no limit) |

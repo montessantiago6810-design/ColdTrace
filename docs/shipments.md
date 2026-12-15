@@ -76,6 +76,26 @@ shipment at the reading's `measured_at`:
 - Delivering or canceling a shipment ends its open periods at that moment
   (and withdraws future ones) in the same transaction.
 
+## Listing and filtering
+
+`GET …/shipments` lists one organization's shipments newest first (keyset
+`cursor`, `limit` 1–200). The filter is a fixed allowlist of query
+parameters, all optional and combined with AND (`internal/shipments.Query`):
+
+| Parameter | Matches |
+|---|---|
+| `status` | `planned`, `in_transit`, `delivered`, `closed`, `canceled` |
+| `mode` | any leg with `road`, `air`, `sea` or `rail` |
+| `origin`, `destination` | any leg's site, whole name, trimmed, case-insensitive (≤120 characters, no control or format characters) |
+| `plannedFrom`, `plannedTo` | planned start on or after / on or before these UTC dates (`YYYY-MM-DD`, inclusive, at most 366 days apart) |
+| `alert` | at least one alert of this rule kind (`threshold`, `excursion_duration`, `cumulative_duration`, `data_gap`, `mean_kinetic_temperature`) or of any rule (`any`), whatever its status |
+
+Invalid values answer `422 validation_failed` with the fields. The
+dashboard's list page keeps the filter in its URL; a link with invalid
+values drops them and says so. Free-text requests ("reefer shipments to Site
+B yesterday with gaps") become this filter through
+[natural-language filters](ai/shipment-filters.md).
+
 ## Readings and rollups
 
 `GET …/shipments/{id}/readings?resolution=auto|raw|1m|15m&from&to` returns

@@ -86,6 +86,11 @@ func run() error {
 		opts.Drafts = ai.NewDraftService(opts.Cases, store.NewDraftStore(pool), ai.Settings{
 			Model: summarizer(cfg), Timeout: cfg.AITimeout, DailyLimit: cfg.AIDailyDrafts, Logger: logger,
 		})
+		var parser ai.FilterParser
+		if m, ok := summarizer(cfg).(ai.FilterParser); ok {
+			parser = m
+		}
+		opts.Filters = ai.NewFilterService(ai.FilterSettings{Model: parser, Timeout: cfg.AITimeout, Logger: logger})
 		logger.Info("AI summary drafts", slog.String("provider", cfg.AIProvider), slog.String("model", cfg.AIModel))
 		opts.Board = store.NewBoardStore(pool)
 		opts.Pipeline = store.NewPipelineStore(pool)

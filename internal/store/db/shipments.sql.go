@@ -671,19 +671,44 @@ func (q *Queries) ListShipmentLegs(ctx context.Context, arg ListShipmentLegsPara
 }
 
 const listShipments = `-- name: ListShipments :many
-SELECT id, org_id, reference, profile_id, profile_version, status, planned_start, planned_end, actual_start, actual_end, closed_at, canceled_at, cancel_reason, version, created_at, created_by, updated_at
+SELECT shipments.id, shipments.org_id, shipments.reference, shipments.profile_id, shipments.profile_version, shipments.status, shipments.planned_start, shipments.planned_end, shipments.actual_start, shipments.actual_end, shipments.closed_at, shipments.canceled_at, shipments.cancel_reason, shipments.version, shipments.created_at, shipments.created_by, shipments.updated_at
 FROM shipments
-WHERE org_id = $1
-  AND ($2::text IS NULL OR status = $2::text)
-  AND ($3::timestamptz IS NULL
-       OR (created_at, id) < ($3::timestamptz, $4::uuid))
-ORDER BY created_at DESC, id DESC
-LIMIT $5
+WHERE shipments.org_id = $1
+  AND ($2::text IS NULL OR shipments.status = $2::text)
+  AND ($3::timestamptz IS NULL OR shipments.planned_start >= $3::timestamptz)
+  AND ($4::timestamptz IS NULL OR shipments.planned_start < $4::timestamptz)
+  -- Leg filters match any leg; sites compare trimmed and case-insensitive.
+  AND ($5::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id AND l.mode = $5::text))
+  AND ($6::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id
+          AND lower(btrim(l.origin)) = lower($6::text)))
+  AND ($7::text IS NULL OR EXISTS (
+        SELECT 1 FROM shipment_legs l
+        WHERE l.org_id = shipments.org_id AND l.shipment_id = shipments.id
+          AND lower(btrim(l.destination)) = lower($7::text)))
+  -- 'any' matches an alert of any rule; otherwise the rule kind.
+  AND ($8::text IS NULL OR EXISTS (
+        SELECT 1 FROM alerts a
+        WHERE a.org_id = shipments.org_id AND a.shipment_id = shipments.id
+          AND ($8::text = 'any' OR a.rule = $8::text)))
+  AND ($9::timestamptz IS NULL
+       OR (shipments.created_at, shipments.id) < ($9::timestamptz, $10::uuid))
+ORDER BY shipments.created_at DESC, shipments.id DESC
+LIMIT $11
 `
 
 type ListShipmentsParams struct {
 	OrgID          uuid.UUID
 	Status         pgtype.Text
+	PlannedFrom    *time.Time
+	PlannedBefore  *time.Time
+	Mode           pgtype.Text
+	Origin         pgtype.Text
+	Destination    pgtype.Text
+	AlertRule      pgtype.Text
 	AfterCreatedAt *time.Time
 	AfterID        *uuid.UUID
 	MaxRows        int32
@@ -694,6 +719,12 @@ func (q *Queries) ListShipments(ctx context.Context, arg ListShipmentsParams) ([
 	rows, err := q.db.Query(ctx, listShipments,
 		arg.OrgID,
 		arg.Status,
+		arg.PlannedFrom,
+		arg.PlannedBefore,
+		arg.Mode,
+		arg.Origin,
+		arg.Destination,
+		arg.AlertRule,
 		arg.AfterCreatedAt,
 		arg.AfterID,
 		arg.MaxRows,
