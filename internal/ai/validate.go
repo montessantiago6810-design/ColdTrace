@@ -230,7 +230,32 @@ var (
 	// Identifiers: a letter followed by letters, digits, dots and hyphens.
 	identifierRe = regexp.MustCompile(`[A-Za-z][A-Za-z0-9]*(?:[.-][A-Za-z0-9]+)*`)
 	linkRe       = regexp.MustCompile(`(?i)\b(?:https?://|www\.|ftp://|mailto:)`)
+	// A digit, a separator people use inside numbers, a digit.
+	groupedDigitsRe = regexp.MustCompile("[0-9][,'_\u00a0\u2009\u202f\u2019][0-9]")
+	// Dashes that are read as a minus sign before a number.
+	minusSigns = strings.NewReplacer("\u2212", "-", "\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\ufe63", "-", "\uff0d", "-")
 )
+
+// domainLike reports whether an identifier reads as a host name: dotted
+// labels of at least two characters ending in letters ("evil.example").
+// Abbreviations such as "e.g" have one-letter labels.
+func domainLike(id string) bool {
+	if !strings.Contains(id, ".") {
+		return false
+	}
+	labels := strings.Split(id, ".")
+	for _, l := range labels {
+		if len(l) < 2 {
+			return false
+		}
+	}
+	for _, r := range labels[len(labels)-1] {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+	}
+	return true
+}
 
 func bracketRefs(s string) []string {
 	var out []string
@@ -247,7 +272,9 @@ func (v *checker) text(path, s string, allowed []Fact, refs map[string]bool, mul
 		case r == '\n' && multiline:
 		case unicode.IsControl(r) || unicode.In(r, unicode.Cf):
 			v.add(IssueControlChar, path)
-		case unicode.IsDigit(r) && r > unicode.MaxASCII:
+		case unicode.IsNumber(r) && r > unicode.MaxASCII:
+			// Other scripts' digits, superscripts, fractions (½) and
+			// numeral letters (Ⅻ) are numbers the checks below can't read.
 			v.add(IssueNonASCIIDigit, path)
 		case r == '<' || r == '>':
 			v.add(IssueMarkup, path)
@@ -255,6 +282,11 @@ func (v *checker) text(path, s string, allowed []Fact, refs map[string]bool, mul
 	}
 	if linkRe.MatchString(s) {
 		v.add(IssueLink, path)
+	}
+	if groupedDigitsRe.MatchString(s) {
+		// "9,8" or "1'000": a decimal comma or a digit group separator
+		// would be read as two separate numbers.
+		v.add(IssueUnsupportedNum, path)
 	}
 	for _, id := range bracketRefs(s) {
 		if _, ok := v.env.Fact(id); !ok {
@@ -282,10 +314,15 @@ func (v *checker) text(path, s string, allowed []Fact, refs map[string]bool, mul
 	// Identifiers next: known ones (fact and rule IDs, the case reference)
 	// are dropped; unknown ones with digits are refused.
 	rest = identifierRe.ReplaceAllStringFunc(rest, func(m string) string {
+		known := v.ids[strings.ToUpper(m)]
+		if !known && domainLike(m) {
+			v.add(IssueLink, path)
+			return blank(m)
+		}
 		if !strings.ContainsAny(m, "0123456789") {
 			return m
 		}
-		if !v.ids[strings.ToUpper(m)] {
+		if !known {
 			v.add(IssueUnknownID, path)
 		}
 		return blank(m)
@@ -340,29 +377,35 @@ type parsedNumber struct {
 	decimals int
 }
 
-// numbers finds decimal numbers. A minus sign counts when it follows the
-// start, a space or an opening bracket (so "2-8" is two numbers).
+// numbers finds decimal numbers. A minus sign (or a dash used as one)
+// counts when it follows the start, a space or an opening bracket (so
+// "2-8" is two numbers). ".5" is read as 0.5.
 func numbers(s string) []parsedNumber {
 	var out []parsedNumber
-	b := []byte(strings.ReplaceAll(s, "−", "-"))
+	b := []byte(minusSigns.Replace(s))
+	isDigit := func(i int) bool { return i >= 0 && i < len(b) && b[i] >= '0' && b[i] <= '9' }
 	for i := 0; i < len(b); {
-		if b[i] < '0' || b[i] > '9' {
+		if !isDigit(i) {
 			i++
 			continue
 		}
 		start := i
-		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+		for isDigit(i) {
 			i++
 		}
 		end := i
-		if i+1 < len(b) && b[i] == '.' && b[i+1] >= '0' && b[i+1] <= '9' {
+		if i+1 < len(b) && b[i] == '.' && isDigit(i+1) {
 			i++
-			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			for isDigit(i) {
 				i++
 			}
 			end = i
 		}
 		lit := string(b[start:end])
+		if start > 0 && b[start-1] == '.' && !isDigit(start-2) {
+			start--
+			lit = "0" + string(b[start:end])
+		}
 		neg := start > 0 && b[start-1] == '-' && (start == 1 || strings.ContainsRune(" \t\n([", rune(b[start-2])))
 		decimals := 0
 		if dot := strings.IndexByte(lit, '.'); dot >= 0 {

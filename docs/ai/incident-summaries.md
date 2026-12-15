@@ -83,10 +83,10 @@ the SHA-256 of the prompt text that was sent.
 | One JSON object, no extra fields, no trailing text (no Markdown fences) | `invalid_json`, `missing_field` |
 | Summary 1–2,000 characters; ≤ 40 timeline entries of ≤ 500; ≤ 10 questions and limitations of ≤ 300 | `empty`, `too_long`, `too_many` |
 | Every `factId` and every `[ID]` citation exists | `unknown_fact_id` |
-| Every number equals a fact value rounded half away from zero to the decimals written (≤ 3) | `unsupported_number` |
+| Every number equals a fact value rounded half away from zero to the decimals written (≤ 3); dashes used as a minus (`−`, `–`, `－`) make it negative, `.5` reads as 0.5, and a decimal comma or digit group separator (`9,8`, `1'000`, narrow spaces) is refused | `unsupported_number` |
 | Every timestamp is a full UTC date and time equal to a fact time; a bare date must be the date of a fact time | `unsupported_time`, `time_without_zone`, `time_without_date` |
 | Identifiers with digits (rule IDs, fact IDs, case reference) are ones the envelope contains | `unknown_identifier` |
-| No links, markup, control or invisible format characters, non-ASCII digits | `link_not_allowed`, `markup_not_allowed`, `control_character`, `non_ascii_digit` |
+| No links (incl. bare host names such as `evil.example`), markup, control or invisible format characters (incl. bidi overrides), and no number characters outside ASCII digits (other scripts, `½`, `²`, `Ⅻ`) | `link_not_allowed`, `markup_not_allowed`, `control_character`, `non_ascii_digit` |
 
 Number scope: a timeline entry may only use values of its own fact and of
 facts it cites in brackets; the summary, open questions and limitations may
@@ -94,10 +94,19 @@ use any fact. So "34 min" passes for an episode of 34 min, "9.1 °C" and
 "9 °C" pass for a peak of 9.14 °C, but "35 min", "4 min over the limit"
 (a computed difference) or "9.2 °C" are rejected.
 
-Known limits of the check (covered next by the numeric-fidelity and
-injection tests): numbers written as words ("thirty-four") and thousands
-separators are not recognised as numbers, and units are not compared (a
-fact's 34 minutes would pass as "34 °C").
+`internal/ai/fidelity_test.go` covers numeric fidelity (rounding, precision,
+signs, separators, derived numbers, numbers hidden in identifiers, per-entry
+number scope) and injection: text planted in the case title, shipment
+reference, profile and device names never reaches the envelope or the model
+request, and a draft that repeats it anyway is refused; answers with extra
+fields, nested payloads or wrapped JSON are refused whole, and with duplicate
+keys the value checked is the value stored.
+
+Known limits of the check: numbers written as words ("thirty-four") are not
+recognised as numbers, and units are not compared (a fact's 34 minutes would
+pass as "34 °C"). The checker also cannot tell a claim from a fact ("the
+product is safe"); the prompt forbids decisions and a reviewer accepts every
+draft.
 
 ## Draft lifecycle
 
