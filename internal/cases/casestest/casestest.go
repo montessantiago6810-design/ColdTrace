@@ -3,6 +3,7 @@ package casestest
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -26,9 +27,13 @@ type Store struct {
 	shipments map[uuid.UUID]shipment
 	alerts    map[uuid.UUID]uuid.UUID // alert → shipment
 	cases     []cases.Stored
+	disps     []cases.Disposition
 	names     map[uuid.UUID]string
 	// MaxReadings mirrors cases.MaxSnapshotReadings (tests lower it).
 	MaxReadings int
+	// Decorate, when set, adds evidence (evaluations, alerts) to each
+	// snapshot before it is encoded.
+	Decorate func(*cases.Snapshot)
 }
 
 // NewStore returns an empty store.
@@ -39,12 +44,15 @@ func NewStore() *Store {
 	}
 }
 
+// shipmentStart is when every test shipment's sensor period begins.
+var shipmentStart = time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+
 // AddShipment registers a shipment of org with n readings a minute apart.
 func (s *Store) AddShipment(org uuid.UUID, reference string, n int) uuid.UUID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := uuid.New()
-	start := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	start := shipmentStart
 	readings := make([]cases.SnapshotReading, n)
 	for i := range readings {
 		readings[i] = cases.SnapshotReading{MeasuredAt: start.Add(time.Duration(i) * time.Minute), Seq: int64(i), TempCMilli: 5000}
@@ -131,8 +139,11 @@ func (s *Store) Create(_ context.Context, p cases.CreateParams) (cases.Stored, e
 		Shipment: cases.SnapshotShipment{ID: p.ShipmentID, Reference: sh.reference, Status: "in_transit", Version: 2},
 		Profile:  cases.SnapshotProfile{Code: "CHILLED", Name: "Chilled", Version: 1, MinCMilli: 2000, MaxCMilli: 8000},
 		Assignments: []cases.SnapshotAssignment{{
-			ID: uuid.New(), DeviceID: uuid.New(), DeviceSerial: "SN-1", DeviceName: "Sensor 1", Readings: sh.readings,
+			ID: uuid.New(), DeviceID: uuid.New(), DeviceSerial: "SN-1", DeviceName: "Sensor 1", From: shipmentStart, Readings: sh.readings,
 		}},
+	}
+	if s.Decorate != nil {
+		s.Decorate(&snap)
 	}
 	raw, digest, err := cases.EncodeSnapshot(snap)
 	if err != nil {
@@ -172,4 +183,57 @@ func (s *Store) Get(_ context.Context, orgID, id uuid.UUID) (cases.Stored, error
 		}
 	}
 	return cases.Stored{}, cases.ErrNotFound
+}
+
+var _ cases.DispositionStore = (*Store)(nil)
+
+// InsertDisposition implements cases.DispositionStore with the database's
+// rules: one per case, the case's own snapshot hash, step-up at most
+// cases.StepUpMaxAge before the decision.
+func (s *Store) InsertDisposition(_ context.Context, d cases.Disposition) (cases.Disposition, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var c *cases.Stored
+	for i := range s.cases {
+		if s.cases[i].ID == d.CaseID && s.cases[i].OrgID == d.OrgID {
+			c = &s.cases[i]
+		}
+	}
+	if c == nil || c.SnapshotSHA256 != d.SnapshotSHA256 {
+		return cases.Disposition{}, errors.New("casestest: disposition does not match a case snapshot")
+	}
+	if d.DecidedAt.Before(d.ReauthenticatedAt) || d.DecidedAt.Sub(d.ReauthenticatedAt) > cases.StepUpMaxAge {
+		return cases.Disposition{}, errors.New("casestest: step-up too old")
+	}
+	for _, x := range s.disps {
+		if x.CaseID == d.CaseID {
+			return cases.Disposition{}, cases.ErrDispositionExists
+		}
+	}
+	d.DecidedByName = s.names[d.DecidedBy]
+	s.disps = append(s.disps, d)
+	return d, nil
+}
+
+// Disposition implements cases.DispositionStore.
+func (s *Store) Disposition(_ context.Context, orgID, caseID uuid.UUID) (cases.Disposition, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.disps {
+		if d.CaseID == caseID && d.OrgID == orgID {
+			return d, nil
+		}
+	}
+	return cases.Disposition{}, cases.ErrNoDisposition
+}
+
+// TamperDisposition edits a stored disposition behind the service's back.
+func (s *Store) TamperDisposition(caseID uuid.UUID, edit func(*cases.Disposition)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.disps {
+		if s.disps[i].CaseID == caseID {
+			edit(&s.disps[i])
+		}
+	}
 }

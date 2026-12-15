@@ -46,6 +46,18 @@ type Store struct {
 	devices     map[uuid.UUID]Device
 	assignments []shipments.Assignment
 	readings    []Reading
+	alertRules  map[uuid.UUID][]string // shipment → rule kinds of its alerts
+}
+
+// AddAlert records an alert of the rule kind on the shipment, for the
+// list filter's alert condition.
+func (s *Store) AddAlert(shipmentID uuid.UUID, rule string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.alertRules == nil {
+		s.alertRules = map[uuid.UUID][]string{}
+	}
+	s.alertRules[shipmentID] = append(s.alertRules[shipmentID], rule)
 }
 
 // NewStore returns an empty store.
@@ -331,7 +343,7 @@ func (s *Store) ListShipments(_ context.Context, f shipments.ListFilter) ([]ship
 	out := []shipments.Shipment{}
 	for _, d := range s.shipments {
 		sh := d.Shipment
-		if sh.OrgID != f.OrgID || (f.Status != "" && sh.Status != f.Status) {
+		if sh.OrgID != f.OrgID || (f.Status != "" && sh.Status != f.Status) || !s.matches(d, f) {
 			continue
 		}
 		if f.After != nil && !before(sh, *f.After) {
@@ -411,4 +423,45 @@ func (s *Store) Transition(_ context.Context, p shipments.TransitionParams) (shi
 	}
 	d.Events = append(d.Events, shipments.Event{Version: sh.Version, Action: p.Action, From: from, To: to, Reason: p.Reason, At: at, Actor: p.By})
 	return s.withProfile(*d), nil
+}
+
+// matches applies the query conditions of the list filter like the SQL.
+func (s *Store) matches(d *shipments.Detail, f shipments.ListFilter) bool {
+	sh := d.Shipment
+	if f.PlannedFrom != nil && sh.PlannedStart.Before(*f.PlannedFrom) {
+		return false
+	}
+	if f.PlannedBefore != nil && !sh.PlannedStart.Before(*f.PlannedBefore) {
+		return false
+	}
+	anyLeg := func(ok func(shipments.Leg) bool) bool {
+		for _, l := range d.Legs {
+			if ok(l) {
+				return true
+			}
+		}
+		return false
+	}
+	site := func(a, b string) bool { return strings.EqualFold(strings.TrimSpace(a), b) }
+	if f.Mode != "" && !anyLeg(func(l shipments.Leg) bool { return l.Mode == f.Mode }) {
+		return false
+	}
+	if f.Origin != "" && !anyLeg(func(l shipments.Leg) bool { return site(l.Origin, f.Origin) }) {
+		return false
+	}
+	if f.Destination != "" && !anyLeg(func(l shipments.Leg) bool { return site(l.Destination, f.Destination) }) {
+		return false
+	}
+	if f.AlertRule != "" {
+		found := false
+		for _, r := range s.alertRules[sh.ID] {
+			if f.AlertRule == shipments.AlertAny || r == f.AlertRule {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

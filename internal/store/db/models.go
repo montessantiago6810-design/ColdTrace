@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// AI-drafted case summaries checked against the facts envelope (internal/ai); QA decides.
+type AiDraft struct {
+	ID               uuid.UUID
+	OrgID            uuid.UUID
+	CaseID           uuid.UUID
+	Kind             string
+	Status           string
+	EnvelopeSha256   string
+	Provider         string
+	Model            string
+	PromptVersion    string
+	PromptSha256     string
+	Content          []byte
+	FactRefs         []string
+	Issues           []byte
+	PromptTokens     int32
+	CompletionTokens int32
+	LatencyMs        int64
+	CreatedBy        uuid.UUID
+	CreatedAt        time.Time
+	DecidedBy        *uuid.UUID
+	DecidedAt        *time.Time
+}
+
 type Alert struct {
 	ID           uuid.UUID
 	OrgID        uuid.UUID
@@ -75,6 +99,20 @@ type Case struct {
 	Readings       int32
 	CreatedBy      uuid.UUID
 	CreatedAt      time.Time
+}
+
+// One QA disposition per case, with step-up time and record hash (internal/cases).
+type CaseDisposition struct {
+	ID                uuid.UUID
+	OrgID             uuid.UUID
+	CaseID            uuid.UUID
+	Decision          string
+	Rationale         string
+	SnapshotSha256    string
+	ReauthenticatedAt time.Time
+	DecidedBy         uuid.UUID
+	DecidedAt         time.Time
+	RecordSha256      string
 }
 
 type Device struct {

@@ -186,6 +186,8 @@ func (s *ShipmentStore) ListShipments(ctx context.Context, f shipments.ListFilte
 	if f.Status != "" {
 		arg.Status = pgtype.Text{String: string(f.Status), Valid: true}
 	}
+	arg.Mode, arg.Origin, arg.Destination, arg.AlertRule = optText(string(f.Mode)), optText(f.Origin), optText(f.Destination), optText(f.AlertRule)
+	arg.PlannedFrom, arg.PlannedBefore = f.PlannedFrom, f.PlannedBefore
 	if f.After != nil {
 		at, id := f.After.CreatedAt, f.After.ID
 		arg.AfterCreatedAt, arg.AfterID = &at, &id
@@ -383,4 +385,9 @@ func toShipment(r db.Shipment) shipments.Shipment {
 		CanceledAt: utcPtr(r.CanceledAt), CancelReason: r.CancelReason.String, Version: r.Version,
 		CreatedAt: r.CreatedAt.UTC(), CreatedBy: r.CreatedBy, UpdatedAt: r.UpdatedAt.UTC(),
 	}
+}
+
+// optText maps "" to SQL NULL (no condition).
+func optText(s string) pgtype.Text {
+	return pgtype.Text{String: s, Valid: s != ""}
 }

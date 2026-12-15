@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/montessantiago6810-design/coldtrace/internal/ai"
 	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/api"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
@@ -80,7 +81,17 @@ func run() error {
 		opts.Shipments = shipments.NewService(store.NewShipmentStore(pool), nil)
 		opts.Backfill = store.NewBackfillStore(pool)
 		opts.Alerts = alerts.NewService(store.NewAlertStore(pool), nil)
-		opts.Cases = cases.NewService(store.NewCaseStore(pool), nil)
+		caseStore := store.NewCaseStore(pool)
+		opts.Cases = cases.NewService(caseStore, nil).WithDispositions(caseStore)
+		opts.Drafts = ai.NewDraftService(opts.Cases, store.NewDraftStore(pool), ai.Settings{
+			Model: summarizer(cfg), Timeout: cfg.AITimeout, DailyLimit: cfg.AIDailyDrafts, Logger: logger,
+		})
+		var parser ai.FilterParser
+		if m, ok := summarizer(cfg).(ai.FilterParser); ok {
+			parser = m
+		}
+		opts.Filters = ai.NewFilterService(ai.FilterSettings{Model: parser, Timeout: cfg.AITimeout, Logger: logger})
+		logger.Info("AI summary drafts", slog.String("provider", cfg.AIProvider), slog.String("model", cfg.AIModel))
 		opts.Board = store.NewBoardStore(pool)
 		opts.Pipeline = store.NewPipelineStore(pool)
 
@@ -152,4 +163,17 @@ func connectBroker(ctx context.Context, cfg config.Config, logger *slog.Logger) 
 	}
 	logger.Info("connected to MQTT broker", slog.String("url", cfg.MQTTURL))
 	return ds, t.Close
+}
+
+// summarizer returns the configured model adapter, or nil when drafting
+// is off.
+func summarizer(cfg config.Config) ai.Summarizer {
+	switch cfg.AIProvider {
+	case "mock":
+		return ai.Mock{}
+	case "hosted", "local":
+		return &ai.HTTP{Kind: cfg.AIProvider, BaseURL: cfg.AIBaseURL, Model: cfg.AIModel, APIKey: cfg.AIAPIKey}
+	default:
+		return nil
+	}
 }

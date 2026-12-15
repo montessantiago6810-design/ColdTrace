@@ -148,3 +148,38 @@ func TestMembership(t *testing.T) {
 		}
 	}
 }
+
+func TestReauthenticate(t *testing.T) {
+	svc, st, _ := setup(t)
+	ctx := context.Background()
+	issued, err := svc.Login(ctx, "dana@example.test", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := issued.Principal
+	if err := svc.Reauthenticate(ctx, p, "correct horse battery"); err != nil {
+		t.Fatalf("right password: %v", err)
+	}
+	for name, pw := range map[string]string{
+		"wrong password": "wrong horse battery",
+		"empty":          "",
+		"huge password":  strings.Repeat("x", 10_000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := svc.Reauthenticate(ctx, p, pw); !errors.Is(err, auth.ErrInvalidCredentials) {
+				t.Fatalf("err = %v, want ErrInvalidCredentials", err)
+			}
+		})
+	}
+	t.Run("zero principal", func(t *testing.T) {
+		if err := svc.Reauthenticate(ctx, auth.Principal{Email: p.Email}, "correct horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("disabled since sign-in", func(t *testing.T) {
+		st.Disable("dana@example.test")
+		if err := svc.Reauthenticate(ctx, p, "correct horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}

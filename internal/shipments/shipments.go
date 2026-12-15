@@ -181,8 +181,16 @@ func DecodeCursor(s string) (Cursor, error) {
 type ListFilter struct {
 	OrgID  uuid.UUID
 	Status Status // empty: any
-	After  *Cursor
-	Limit  int
+	// The fields below come from a Query (see Query.Apply); empty or nil
+	// means no condition.
+	Mode          Mode
+	Origin        string
+	Destination   string
+	PlannedFrom   *time.Time // planned start ≥ PlannedFrom
+	PlannedBefore *time.Time // planned start < PlannedBefore
+	AlertRule     string     // AlertAny or a rule kind
+	After         *Cursor
+	Limit         int
 }
 
 // Store persists profiles and shipments. Every method filters by the
@@ -380,8 +388,12 @@ func parseTime(s string) (time.Time, error) {
 
 // ListShipments returns one page, newest first.
 func (s *Service) ListShipments(ctx context.Context, f ListFilter) ([]Shipment, error) {
-	if f.Status != "" && !f.Status.Valid() {
-		return nil, &ValidationError{Fields: map[string]string{"status": "unknown status"}}
+	q := Query{Status: f.Status, Mode: f.Mode, Origin: f.Origin, Destination: f.Destination, Alert: f.AlertRule}
+	if bad := q.Validate(); bad != nil {
+		return nil, &ValidationError{Fields: bad}
+	}
+	if f.PlannedFrom != nil && f.PlannedBefore != nil && !f.PlannedBefore.After(*f.PlannedFrom) {
+		return nil, &ValidationError{Fields: map[string]string{"plannedTo": "must not be before plannedFrom"}}
 	}
 	if f.Limit <= 0 {
 		f.Limit = DefaultPageSize

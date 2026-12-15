@@ -83,7 +83,7 @@ func newEnvWith(t *testing.T, secure bool, adjust func(*Options)) *env {
 		Devices:   devices.NewService(ds, br, nil, logger),
 		Shipments: shipments.NewService(ss, nil),
 		Alerts:    alerts.NewService(as, nil),
-		Cases:     cases.NewService(cs, nil),
+		Cases:     cases.NewService(cs, nil).WithDispositions(cs),
 		Board:     fb,
 		Live:      hub,
 		// Short heartbeats so stream tests see session checks quickly.

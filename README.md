@@ -103,7 +103,7 @@ coldtrace/
 | Week 3 | **Shipments, profiles & assignments** — Add versioned product profiles and shipment lifecycle, add non-overlapping device assignments and shipment views, add continuous aggregate rollups | ✅ Done |
 | Week 4 | **Rule engine, MKT & alerts** — Add pure excursion, gap and MKT rules with golden fixtures, add windowed evaluator with watermarks and alerts, add acknowledgment and escalation | ✅ Done |
 | Week 5 | **Live dashboard, case files & staging** — Add org-scoped SSE stream, dispatcher board and case files, add Postgres-backed job queue and pipeline telemetry, provision staging environment | ✅ Done |
-| Week 6 | **Incident summaries, dispositions & reports** — Add case facts envelope and validated incident summaries, add QA disposition, CAPA drafts and shipment reports, add natural-language filter parsing | Planned |
+| Week 6 | **Incident summaries, dispositions & reports** — Add case facts envelope and validated incident summaries, add QA disposition, CAPA drafts and shipment reports, add natural-language filter parsing | ✅ Done |
 | Week 7 | **Hardening & release** — Audit org scoping, add limits, CSP and scanning, run ingestion abuse and chaos suites, tag release candidate with demo target and changelog, deploy public demo with monitoring | Planned |
 
 ## Getting started
@@ -129,6 +129,8 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Charter, personas and glossary](docs/charter.md)
 - [Rule catalog (draft)](docs/rules/catalog.md)
 - [Alerts: lifecycle, escalation and notification jobs](docs/alerts.md)
+- [AI incident summaries: facts envelope, validation and review](docs/ai/incident-summaries.md)
+- [Natural-language shipment filters](docs/ai/shipment-filters.md)
 - [Pipeline health: checks, ingest counters, OpenTelemetry, runbook](docs/operations/pipeline-health.md)
 - [Staging: infrastructure, deployment, rollback and credential rotation](docs/operations/staging.md)
 - [Role matrix](docs/security/role-matrix.md)

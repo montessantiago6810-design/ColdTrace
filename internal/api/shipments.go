@@ -392,7 +392,13 @@ func (h *shipmentHandlers) conflictWithProfile(w http.ResponseWriter, r *http.Re
 func (h *shipmentHandlers) listShipments(w http.ResponseWriter, r *http.Request) {
 	mem, _ := auth.MembershipFrom(r.Context())
 	q := r.URL.Query()
-	f := shipments.ListFilter{OrgID: mem.OrgID, Status: shipments.Status(q.Get("status"))}
+	f := shipments.ListFilter{OrgID: mem.OrgID}
+	query := shipments.QueryFromValues(q).Normalize()
+	if bad := query.Validate(); bad != nil {
+		httpx.WriteValidation(w, r, bad)
+		return
+	}
+	query.Apply(&f)
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > shipments.MaxPageSize {

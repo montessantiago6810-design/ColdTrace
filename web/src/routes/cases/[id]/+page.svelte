@@ -1,14 +1,23 @@
 <script lang="ts">
 	import CaseChart from '#lib/CaseChart.svelte';
+	import DraftPanel from '#lib/DraftPanel.svelte';
 	import { shortHash } from '#lib/cases.ts';
+	import { decisionLabel, decisions } from '#lib/dispositions.ts';
 	import { formatTemp, formatUtc } from '#lib/shipments.ts';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 	const c = $derived(data.case);
 	const snap = $derived(c.snapshot);
 	const orgQ = $derived(`org=${encodeURIComponent(data.org.slug)}`);
 	const alertOfCase = $derived(snap?.alerts.find((a) => a.id === c.alertId) ?? null);
+	const disp = $derived(data.disposition);
+	const dispForm = $derived(form && 'action' in form && form.action === 'dispose' ? form : null);
+	const draftForm = $derived(form && !('action' in form && form.action === 'dispose') ? form : null);
+	const field = (k: string): string | null =>
+		dispForm && k in dispForm && typeof (dispForm as Record<string, unknown>)[k] === 'string'
+			? ((dispForm as Record<string, unknown>)[k] as string)
+			: null;
 </script>
 
 <svelte:head>
@@ -46,6 +55,66 @@
 		<a href="/cases/{c.id}/snapshot?{orgQ}" download>Download the snapshot</a>
 		<small>(check it with <code>sha256sum {c.reference}-snapshot.json</code>; it must print {shortHash(c.snapshotSha256)})</small>
 	</p>
+	{#if c.verified}
+		<p>
+			<a href="/cases/{c.id}/report?{orgQ}" download>Download the shipment report (CSV)</a>
+			<small>time out of range, MKT and every reading per sensor, recomputed from this snapshot</small>
+		</p>
+	{/if}
+</section>
+
+<section class="card" aria-labelledby="disposition">
+	<h2 id="disposition">QA disposition</h2>
+	{#if disp}
+		{#if !disp.recordIntact}
+			<p class="not-verified" role="alert">✗ This record no longer matches its SHA-256. Report it to quality assurance.</p>
+		{/if}
+		<dl class="facts">
+			<dt>Decision</dt>
+			<dd><strong>{decisionLabel(disp.decision)}</strong></dd>
+			<dt>Rationale</dt>
+			<dd class="note">{disp.rationale}</dd>
+			<dt>Signed</dt>
+			<dd>{formatUtc(disp.decidedAt)} by {disp.decidedByName} (password re-entered {formatUtc(disp.reauthenticatedAt)})</dd>
+			<dt>Evidence</dt>
+			<dd>snapshot <code>{shortHash(disp.snapshotSha256)}</code></dd>
+			<dt>Record SHA-256</dt>
+			<dd><code class="hash">{disp.recordSha256}</code></dd>
+		</dl>
+		<p><small>A disposition is final. It cannot be edited or replaced.</small></p>
+	{:else if !data.dispositionLoaded}
+		<p role="status">The disposition could not be loaded.</p>
+	{:else if !data.canDispose}
+		<p>No disposition yet. Quality reviewers record it here.</p>
+	{:else if !c.verified}
+		<p>No disposition can be recorded on a snapshot that fails its hash check.</p>
+	{:else}
+		<form method="POST" action="?/dispose" class="dispose">
+			<input type="hidden" name="org" value={data.org.slug} />
+			<input type="hidden" name="snapshotSha256" value={c.snapshotSha256} />
+			<fieldset>
+				<legend>Decision on the evidence snapshot <code>{shortHash(c.snapshotSha256)}</code></legend>
+				{#each decisions as d (d.value)}
+					<label>
+						<input type="radio" name="decision" value={d.value} required checked={field('decision') === d.value} />
+						<strong>{d.label}</strong> — {d.hint}
+					</label>
+				{/each}
+			</fieldset>
+			<label for="rationale">Rationale</label>
+			<textarea id="rationale" name="rationale" rows="4" maxlength="2000" required>{field('rationale') ?? ''}</textarea>
+			<label for="password">Re-enter your password to sign</label>
+			<input id="password" name="password" type="password" autocomplete="current-password" required />
+			{#if dispForm && 'message' in dispForm && dispForm.message}
+				<p class="not-verified" role="alert">
+					{dispForm.message}
+					{#if field('requestId')}<small>(request {field('requestId')})</small>{/if}
+				</p>
+			{/if}
+			<button type="submit">Record the final decision</button>
+			<p><small>The decision is final: it is stored with your name, the time and the snapshot hash, and cannot be changed.</small></p>
+		</form>
+	{/if}
 </section>
 
 {#if snap}
@@ -88,8 +157,27 @@
 	<CaseChart snapshot={snap} />
 {/if}
 
+<DraftPanel
+	facts={data.facts}
+	drafts={data.drafts}
+	aiEnabled={data.aiEnabled}
+	canRequest={data.canRequest}
+	canReview={data.canReview}
+	orgSlug={data.org.slug}
+	message={draftForm && 'message' in draftForm && typeof draftForm.message === 'string' ? draftForm.message : null}
+	requestId={draftForm && 'requestId' in draftForm && typeof draftForm.requestId === 'string' ? draftForm.requestId : null}
+/>
+
 <style>
 	.note {
 		white-space: pre-line;
+	}
+	.dispose {
+		display: grid;
+		gap: 0.5rem;
+		max-width: 40rem;
+	}
+	.dispose fieldset label {
+		display: block;
 	}
 </style>

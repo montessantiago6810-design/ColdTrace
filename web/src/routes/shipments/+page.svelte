@@ -1,11 +1,16 @@
 <script lang="ts">
-	import { formatUtc, shipmentStatuses, statusLabels } from '#lib/shipments.ts';
-	import type { PageData } from './$types';
+	import ShipmentFilters from '#lib/ShipmentFilters.svelte';
+	import { chipsFor, filterParams } from '#lib/filters.ts';
+	import { formatUtc, statusLabels } from '#lib/shipments.ts';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	const pageUrl = (params: Record<string, string>) => {
-		const q = new URLSearchParams({ org: data.org.slug, ...params });
+	const filtered = $derived(chipsFor(data.filter).length > 0);
+	const pageUrl = (cursor?: string) => {
+		const q = filterParams(data.filter);
+		q.set('org', data.org.slug);
+		if (cursor) q.set('cursor', cursor);
 		return `/shipments?${q}`;
 	};
 </script>
@@ -16,33 +21,10 @@
 
 <h1>Shipments</h1>
 
-<form method="GET" class="org-picker">
-	{#if data.orgs.length > 1}
-		<label>
-			Organization
-			<select name="org" value={data.org.slug}>
-				{#each data.orgs as o (o.slug)}
-					<option value={o.slug}>{o.name}</option>
-				{/each}
-			</select>
-		</label>
-	{:else}
-		<input type="hidden" name="org" value={data.org.slug} />
-	{/if}
-	<label>
-		Status
-		<select name="status" value={data.status}>
-			<option value="">All</option>
-			{#each shipmentStatuses as s (s)}
-				<option value={s}>{statusLabels[s]}</option>
-			{/each}
-		</select>
-	</label>
-	<button type="submit">Show</button>
-</form>
+<ShipmentFilters org={data.org} orgs={data.orgs} current={data.filter} dropped={data.dropped} {form} />
 
 {#if data.shipments.length === 0}
-	<p class="card">{data.status ? `No ${statusLabels[data.status].toLowerCase()} shipments.` : 'No shipments yet.'}</p>
+	<p class="card">{filtered ? 'No shipments match these filters.' : 'No shipments yet.'}</p>
 {:else}
 	<div class="table-wrap">
 		<table>
@@ -72,6 +54,6 @@
 {/if}
 
 <nav aria-label="Pages" class="pager">
-	{#if data.paged}<a href={pageUrl(data.status ? { status: data.status } : {})}>Newest</a>{/if}
-	{#if data.nextCursor}<a href={pageUrl({ ...(data.status ? { status: data.status } : {}), cursor: data.nextCursor })}>Older shipments</a>{/if}
+	{#if data.paged}<a href={pageUrl()}>Newest</a>{/if}
+	{#if data.nextCursor}<a href={pageUrl(data.nextCursor)}>Older shipments</a>{/if}
 </nav>

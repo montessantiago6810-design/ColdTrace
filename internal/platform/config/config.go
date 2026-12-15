@@ -74,6 +74,17 @@ type Config struct {
 	// notification job before it is dead-lettered.
 	NotifyMaxAttempts int
 
+	// AI summary drafts (internal/ai). AIProvider is "mock" (default,
+	// deterministic drafts from the facts), "hosted" or "local" (an
+	// OpenAI-compatible /chat/completions endpoint at AIBaseURL) or "off".
+	// The API key is required for hosted and never logged.
+	AIProvider    string
+	AIBaseURL     string
+	AIModel       string
+	AIAPIKey      string
+	AITimeout     time.Duration
+	AIDailyDrafts int
+
 	// Telemetry is "none" (default) or "otlp": OpenTelemetry metrics and
 	// traces exported over OTLP/HTTP to the endpoint in the standard
 	// OTEL_EXPORTER_OTLP_* variables.
@@ -130,6 +141,10 @@ func Defaults() Config {
 		AlertEscalateAfter: []time.Duration{15 * time.Minute, time.Hour},
 		Notify:             "log",
 		NotifyMaxAttempts:  8,
+
+		AIProvider:    "mock",
+		AITimeout:     30 * time.Second,
+		AIDailyDrafts: 50,
 
 		Telemetry: "none",
 	}
@@ -208,6 +223,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	errs = append(errs, loadIngest(lookup, &cfg)...)
 	errs = append(errs, loadEval(lookup, &cfg)...)
 	errs = append(errs, loadAlerts(lookup, &cfg)...)
+	errs = append(errs, loadAI(lookup, &cfg)...)
 	if v, ok := get(lookup, "COLDTRACE_OTEL"); ok {
 		switch v {
 		case "none", "otlp":
@@ -461,6 +477,70 @@ func loadAlerts(lookup LookupFunc, cfg *Config) []error {
 	}
 	if cfg.Notify == "mailbox" && cfg.NotifyMailboxDir == "" {
 		errs = append(errs, errors.New("COLDTRACE_NOTIFY_MAILBOX_DIR: required when COLDTRACE_NOTIFY=mailbox"))
+	}
+	return errs
+}
+
+func loadAI(lookup LookupFunc, cfg *Config) []error {
+	var errs []error
+	if v, ok := get(lookup, "COLDTRACE_AI_PROVIDER"); ok {
+		switch v {
+		case "off", "mock", "hosted", "local":
+			cfg.AIProvider = v
+		default:
+			errs = append(errs, fmt.Errorf("COLDTRACE_AI_PROVIDER: must be off, mock, hosted or local, got %q", v))
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_AI_BASE_URL"); ok {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+			// The value is not echoed: it could carry credentials.
+			errs = append(errs, errors.New("COLDTRACE_AI_BASE_URL: must be an http(s) URL without credentials"))
+		} else {
+			cfg.AIBaseURL = v
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_AI_MODEL"); ok {
+		if len(v) > 200 {
+			errs = append(errs, errors.New("COLDTRACE_AI_MODEL: must be at most 200 characters"))
+		} else {
+			cfg.AIModel = v
+		}
+	}
+	if v, ok := lookup("COLDTRACE_AI_API_KEY"); ok && v != "" {
+		cfg.AIAPIKey = v
+	}
+	if v, ok := get(lookup, "COLDTRACE_AI_TIMEOUT"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Second || d > 2*time.Minute {
+			errs = append(errs, fmt.Errorf("COLDTRACE_AI_TIMEOUT: must be a duration between 1s and 2m0s, got %q", v))
+		} else {
+			cfg.AITimeout = d
+		}
+	}
+	if v, ok := get(lookup, "COLDTRACE_AI_DAILY_DRAFTS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 10000 {
+			errs = append(errs, fmt.Errorf("COLDTRACE_AI_DAILY_DRAFTS: must be an integer between 0 (no limit) and 10000, got %q", v))
+		} else {
+			cfg.AIDailyDrafts = n
+		}
+	}
+	if cfg.AIProvider == "hosted" || cfg.AIProvider == "local" {
+		if cfg.AIBaseURL == "" {
+			errs = append(errs, fmt.Errorf("COLDTRACE_AI_BASE_URL: required when COLDTRACE_AI_PROVIDER=%s", cfg.AIProvider))
+		}
+		if cfg.AIModel == "" {
+			errs = append(errs, fmt.Errorf("COLDTRACE_AI_MODEL: required when COLDTRACE_AI_PROVIDER=%s", cfg.AIProvider))
+		}
+	}
+	if cfg.AIProvider == "hosted" {
+		if cfg.AIAPIKey == "" {
+			errs = append(errs, errors.New("COLDTRACE_AI_API_KEY: required when COLDTRACE_AI_PROVIDER=hosted"))
+		}
+		if strings.HasPrefix(cfg.AIBaseURL, "http://") {
+			errs = append(errs, errors.New("COLDTRACE_AI_BASE_URL: a hosted provider needs https"))
+		}
 	}
 	return errs
 }
