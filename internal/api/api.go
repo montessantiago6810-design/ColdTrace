@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/montessantiago6810-design/coldtrace/internal/ai"
 	"github.com/montessantiago6810-design/coldtrace/internal/alerts"
 	"github.com/montessantiago6810-design/coldtrace/internal/auth"
 	"github.com/montessantiago6810-design/coldtrace/internal/board"
@@ -36,6 +37,9 @@ type Options struct {
 	Alerts *alerts.Service
 	// Cases enables the case file routes.
 	Cases *cases.Service
+	// Drafts enables the facts envelope and AI summary draft routes of
+	// case files (with Cases).
+	Drafts *ai.DraftService
 	// Board enables GET /board; BoardPolicy defaults to board.DefaultPolicy.
 	Board       BoardSource
 	BoardPolicy board.Policy
@@ -194,5 +198,13 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 		mux.Handle("POST /api/v1/orgs/{org}/cases", org(auth.PermCasesCreate, ch.create))
 		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}", org(auth.PermCasesRead, ch.get))
 		mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/snapshot", org(auth.PermCasesRead, ch.snapshot))
+		if opts.Drafts != nil {
+			dh := &draftHandlers{svc: opts.Drafts, logger: logger}
+			mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/facts", org(auth.PermCasesRead, dh.facts))
+			mux.Handle("GET /api/v1/orgs/{org}/cases/{id}/ai-drafts", org(auth.PermCasesRead, dh.list))
+			mux.Handle("POST /api/v1/orgs/{org}/cases/{id}/ai-drafts", org(auth.PermSummariesRequest, dh.create))
+			mux.Handle("POST /api/v1/orgs/{org}/cases/{id}/ai-drafts/{draft}/accept", org(auth.PermSummariesReview, dh.decide(ai.DecisionAccept)))
+			mux.Handle("POST /api/v1/orgs/{org}/cases/{id}/ai-drafts/{draft}/dismiss", org(auth.PermSummariesReview, dh.decide(ai.DecisionDismiss)))
+		}
 	}
 }

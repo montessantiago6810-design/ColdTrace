@@ -1,10 +1,11 @@
 <script lang="ts">
 	import CaseChart from '#lib/CaseChart.svelte';
+	import DraftPanel from '#lib/DraftPanel.svelte';
 	import { shortHash } from '#lib/cases.ts';
 	import { formatTemp, formatUtc } from '#lib/shipments.ts';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 	const c = $derived(data.case);
 	const snap = $derived(c.snapshot);
 	const orgQ = $derived(`org=${encodeURIComponent(data.org.slug)}`);
@@ -87,6 +88,17 @@
 
 	<CaseChart snapshot={snap} />
 {/if}
+
+<DraftPanel
+	facts={data.facts}
+	drafts={data.drafts}
+	aiEnabled={data.aiEnabled}
+	canRequest={data.canRequest}
+	canReview={data.canReview}
+	orgSlug={data.org.slug}
+	message={form && 'message' in form && typeof form.message === 'string' ? form.message : null}
+	requestId={form && 'requestId' in form && typeof form.requestId === 'string' ? form.requestId : null}
+/>
 
 <style>
 	.note {

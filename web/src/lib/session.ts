@@ -19,6 +19,8 @@ export const permissions = [
 	'alerts:resolve',
 	'cases:read',
 	'cases:create',
+	'summaries:request',
+	'summaries:review',
 	'pipeline:read',
 	'pipeline:manage'
 ] as const;

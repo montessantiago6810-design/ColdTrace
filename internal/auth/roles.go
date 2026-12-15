@@ -50,6 +50,10 @@ const (
 	// read them.
 	PermCasesRead   Permission = "cases:read"
 	PermCasesCreate Permission = "cases:create"
+	// AI incident summaries: whoever opens cases may ask for a draft; only
+	// quality reviewers accept or dismiss it.
+	PermSummariesRequest Permission = "summaries:request"
+	PermSummariesReview  Permission = "summaries:review"
 
 	// Pipeline health: lag, dropped readings, stale sensors and the
 	// notification job queue; manage = retry dead-lettered jobs.
@@ -62,7 +66,7 @@ var Permissions = []Permission{
 	PermOrgRead, PermMembersRead, PermDevicesRead, PermDevicesWrite,
 	PermProfilesRead, PermProfilesWrite, PermShipmentsRead, PermShipmentsWrite, PermShipmentsClose,
 	PermAlertsRead, PermAlertsAcknowledge, PermAlertsResolve, PermCasesRead, PermCasesCreate,
-	PermPipelineRead, PermPipelineManage,
+	PermSummariesRequest, PermSummariesReview, PermPipelineRead, PermPipelineManage,
 }
 
 // matrix maps each permission to the roles that hold it. Anything not
@@ -85,6 +89,9 @@ var matrix = map[Permission][]Role{
 
 	PermCasesRead:   {RoleQualityReviewer, RoleSiteManager, RoleAuditor},
 	PermCasesCreate: {RoleQualityReviewer, RoleSiteManager},
+
+	PermSummariesRequest: {RoleQualityReviewer, RoleSiteManager},
+	PermSummariesReview:  {RoleQualityReviewer},
 
 	PermPipelineRead:   {RoleDispatcher, RoleSiteManager, RoleDeviceAdmin},
 	PermPipelineManage: {RoleSiteManager},

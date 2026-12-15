@@ -65,6 +65,10 @@ func TestLoadOverrides(t *testing.T) {
 		Notify:             "log",
 		NotifyMaxAttempts:  8,
 
+		AIProvider:    "mock",
+		AITimeout:     30 * time.Second,
+		AIDailyDrafts: 50,
+
 		Telemetry: "none",
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -369,5 +373,48 @@ func TestLoadDatabaseTLSByEnv(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "u:p@") {
 			t.Errorf("%s: the error echoes the URL: %v", c.env, err)
 		}
+	}
+}
+
+func TestLoadAI(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"COLDTRACE_AI_PROVIDER": "hosted", "COLDTRACE_AI_BASE_URL": "https://models.example.test/v1",
+		"COLDTRACE_AI_MODEL": "summary-model", "COLDTRACE_AI_API_KEY": "sk-test-key", "COLDTRACE_AI_TIMEOUT": "45s",
+		"COLDTRACE_AI_DAILY_DRAFTS": "0",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AIProvider != "hosted" || cfg.AIBaseURL != "https://models.example.test/v1" || cfg.AIModel != "summary-model" ||
+		cfg.AIAPIKey != "sk-test-key" || cfg.AITimeout != 45*time.Second || cfg.AIDailyDrafts != 0 {
+		t.Fatalf("got %+v", cfg)
+	}
+	cfg, err = Load(env(map[string]string{
+		"COLDTRACE_AI_PROVIDER": "local", "COLDTRACE_AI_BASE_URL": "http://127.0.0.1:11434/v1", "COLDTRACE_AI_MODEL": "llama",
+	}))
+	if err != nil || cfg.AIAPIKey != "" {
+		t.Fatalf("local without key: %+v, %v", cfg, err)
+	}
+
+	_, err = Load(env(map[string]string{
+		"COLDTRACE_AI_PROVIDER": "hosted", "COLDTRACE_AI_BASE_URL": "http://models.example.test/v1",
+		"COLDTRACE_AI_TIMEOUT": "10m", "COLDTRACE_AI_DAILY_DRAFTS": "-1",
+	}))
+	if err == nil {
+		t.Fatal("bad AI settings accepted")
+	}
+	for _, want := range []string{"COLDTRACE_AI_MODEL: required", "COLDTRACE_AI_API_KEY: required", "needs https",
+		"COLDTRACE_AI_TIMEOUT", "COLDTRACE_AI_DAILY_DRAFTS"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+	_, err = Load(env(map[string]string{"COLDTRACE_AI_PROVIDER": "openai"}))
+	if err == nil {
+		t.Fatal("unknown provider accepted")
+	}
+	_, err = Load(env(map[string]string{"COLDTRACE_AI_BASE_URL": "https://user:secret-pw@models.example.test/v1"}))
+	if err == nil || strings.Contains(err.Error(), "secret-pw") {
+		t.Fatalf("credentials in base URL: %v", err)
 	}
 }

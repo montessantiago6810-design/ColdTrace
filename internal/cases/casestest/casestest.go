@@ -29,6 +29,9 @@ type Store struct {
 	names     map[uuid.UUID]string
 	// MaxReadings mirrors cases.MaxSnapshotReadings (tests lower it).
 	MaxReadings int
+	// Decorate, when set, adds evidence (evaluations, alerts) to each
+	// snapshot before it is encoded.
+	Decorate func(*cases.Snapshot)
 }
 
 // NewStore returns an empty store.
@@ -133,6 +136,9 @@ func (s *Store) Create(_ context.Context, p cases.CreateParams) (cases.Stored, e
 		Assignments: []cases.SnapshotAssignment{{
 			ID: uuid.New(), DeviceID: uuid.New(), DeviceSerial: "SN-1", DeviceName: "Sensor 1", Readings: sh.readings,
 		}},
+	}
+	if s.Decorate != nil {
+		s.Decorate(&snap)
 	}
 	raw, digest, err := cases.EncodeSnapshot(snap)
 	if err != nil {
