@@ -23,10 +23,13 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY VERSION ./
 # Migrations and SQL are embedded in the binaries; nothing else is copied.
-RUN for d in cmd/*/; do \
+# VERSION is stamped into main.version (reported by GET /api/v1/health).
+RUN version="$(cat VERSION)"; \
+    for d in cmd/*/; do \
       name="$(basename "$d")"; \
-      go build -trimpath -ldflags='-s -w' -o "/out/coldtrace-$name" "./$d" || exit 1; \
+      go build -trimpath -ldflags="-s -w -X main.version=$version" -o "/out/coldtrace-$name" "./$d" || exit 1; \
     done
 
 FROM ${ALPINE_IMAGE} AS go

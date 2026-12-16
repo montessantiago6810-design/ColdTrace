@@ -162,6 +162,8 @@ Run `make help` for the full list.
 | `make evaluate` | Run the rule evaluator ([evaluator.md](evaluator.md)); `go run ./cmd/evaluator -once` makes one pass |
 | `make alert` | Run the alerter ([alerts.md](alerts.md)): escalation timers and notifications; `go run ./cmd/alerter -once` makes one pass |
 | `make sim-register` / `make simulate` | Register simulated sensors / publish simulated readings (`SIM_DEVICES`, `SIM_ARGS`) |
+| `make demo` | `migrate` + `seed`, then runs the API, ingestor, evaluator and alerter, registers a fresh simulated fleet and publishes readings with faults (`DEMO_DEVICES`, `DEMO_SEED`, `DEMO_ARGS`; binaries, logs and fleet credentials in `.demo/`); Ctrl-C stops everything |
+| `make changelog` | Rewrite `CHANGELOG.md` from the merges on `main` ([v1 scope](release/v1-scope.md#releasing)) |
 | `make check` | `vet`, `lint`, `test`, `sqlc-check`, `web-check`, `web-test` |
 | `make test-race` | Go unit tests with the race detector |
 | `make test-integration` | Store tests against TimescaleDB, broker ACL tests against Mosquitto (see below) |

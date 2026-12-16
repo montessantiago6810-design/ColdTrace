@@ -27,3 +27,6 @@ build/
 # Simulator fleet files (device credentials)
 .sim/
 .mail/
+
+# make demo (binaries, logs, fleet credentials)
+.demo/

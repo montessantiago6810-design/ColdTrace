@@ -117,12 +117,14 @@ make check             # vet, lint, tests, sqlc diff, svelte-check, Vitest
 make ingest            # MQTT ingestor (second terminal)
 make sim-register      # once: register 20 simulated sensors
 make simulate          # publish readings with duplicates, reordering, gaps and clock skew
+make demo              # or all at once: API, ingestor, evaluator, alerter and a fresh simulated fleet
 ```
 
 See [docs/setup.md](docs/setup.md) for every target, the environment variables, the demo accounts and CI.
 
 ## Documentation
 
+- [v1 scope (release candidate 1.0.0-rc.1)](docs/release/v1-scope.md) and [changelog](CHANGELOG.md)
 - [Local setup, environment variables and CI](docs/setup.md)
 - [Ingestion: guarantees, payload schema, gateway backfill](docs/ingestion.md)
 - [Shipments: profiles, lifecycle, sensor assignments and reading rollups](docs/shipments.md)
