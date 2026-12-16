@@ -31,5 +31,10 @@ jobs:
           repo="$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           for target in go broker web; do
             docker build --target "$target" -t "$repo/coldtrace-$target:$TAG" .
+            # Refuse to publish an image with fixable high or critical
+            # vulnerabilities in its OS packages or bundled libraries.
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.77.0 image --exit-code 1 --ignore-unfixed \
+              --severity HIGH,CRITICAL --no-progress "$repo/coldtrace-$target:$TAG"
             docker push "$repo/coldtrace-$target:$TAG"
           done

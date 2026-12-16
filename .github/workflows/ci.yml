@@ -36,6 +36,28 @@ jobs:
       - name: Integration tests (testcontainers, TimescaleDB)
         run: go test -race -tags integration -count=1 ./internal/store/...
 
+  vulns:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Reports only vulnerabilities in code the binaries can actually reach.
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck ./...
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The dashboard ships its runtime dependencies in the web image;
+      # build-only tools are audited too but only high findings fail.
+      - name: npm audit (dashboard)
+        working-directory: web
+        run: npm audit --audit-level=high
+
   sqlc:
     name: sqlc generated code
     runs-on: ubuntu-latest

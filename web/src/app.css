@@ -13,6 +13,22 @@
 	line-height: 1.5;
 }
 
+/* SvelteKit's route announcer, visually hidden even if the CSP ever blocks
+   its own style attribute (see src/csp.ts). */
+#svelte-announcer {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Wrapper of the rendered app in app.html (no inline style: the CSP forbids it). */
+.app-root {
+	display: contents;
+}
+
 * {
 	box-sizing: border-box;
 }
@@ -456,6 +472,27 @@ tr td form {
 	height: 0.6rem;
 	margin-right: 0.3rem;
 	vertical-align: middle;
+}
+
+.legend .swatch-band {
+	background: #1d6b3a;
+	opacity: 0.25;
+}
+
+.legend .swatch-gap {
+	background: repeating-linear-gradient(45deg, #4f5d68 0 2px, #e6ebef 2px 5px);
+}
+
+.legend .swatch-door {
+	background: #8a4a06;
+}
+
+.legend .swatch-high {
+	background: #a12c2c;
+}
+
+.legend .swatch-low {
+	background: #1f4e9c;
 }
 
 .range-above,

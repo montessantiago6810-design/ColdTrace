@@ -223,6 +223,8 @@ unset.
 | `COLDTRACE_AI_BASE_URL` / `COLDTRACE_AI_MODEL` / `COLDTRACE_AI_API_KEY` | — | API: endpoint, model and key for `hosted`/`local` (key required for hosted, https only) |
 | `COLDTRACE_AI_TIMEOUT` | `30s` | API: one model call, 1s–2m |
 | `COLDTRACE_AI_DAILY_DRAFTS` | `50` | API: drafts per organization per UTC day (0 = no limit) |
+| `COLDTRACE_RATE_LIMIT_PER_USER` | `600` | API: requests per signed-in user per minute, 0–100000 (0 = no limit); over it → 429 `rate_limited` with `Retry-After` |
+| `COLDTRACE_RATE_LIMIT_WRITES_PER_USER` | `120` | API: state-changing requests (POST/PUT/PATCH/DELETE) per signed-in user per minute, 0–100000 (0 = no limit) |
 | `COLDTRACE_OTEL` | `none` | Every binary: `otlp` exports OpenTelemetry metrics (every 15 s) and traces (10 % sampled) over OTLP/HTTP to the collector in the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` variables. See `docs/operations/pipeline-health.md` |
 
 Invalid values stop the binary at start-up with one line per problem. The

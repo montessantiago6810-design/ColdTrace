@@ -59,6 +59,7 @@ func run() error {
 	// keeping http.Server.Shutdown waiting.
 	streamsDone := make(chan struct{})
 	opts := api.Options{Logger: logger, Version: version, StreamsDone: streamsDone}
+	opts.RateLimits = api.RateLimits{PerUser: noLimitIfZero(cfg.RateLimitPerUser), WritesPerUser: noLimitIfZero(cfg.RateLimitWritesPerUser)}
 	if cfg.DatabaseURL == "" {
 		logger.Warn("COLDTRACE_DATABASE_URL not set: serving the health check only")
 	} else {
@@ -176,4 +177,13 @@ func summarizer(cfg config.Config) ai.Summarizer {
 	default:
 		return nil
 	}
+}
+
+// noLimitIfZero maps the configuration's 0 (no limit) to the API's
+// negative value (limit off); api.RateLimits treats 0 as "use the default".
+func noLimitIfZero(n int) int {
+	if n == 0 {
+		return -1
+	}
+	return n
 }

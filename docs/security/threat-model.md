@@ -69,6 +69,9 @@ flowchart LR
 | T24 | A case snapshot is edited after the case was opened, with or without its hash | Reads re-hash the stored bytes and also require them to be exactly what the encoder writes for their content (no re-indented, re-escaped, re-zoned or duplicate-key rewrites); failures are served as not verified; the detail response embeds the bytes unescaped, so clients can re-hash them; the hash also travels in the `case.opened` outbox event | `TestVerifyRefusesEquivalentRewrites`, `TestEncodeVerifyRoundTripProperty`, `TestCaseDetailCarriesTheHashedBytes`, `TestRehashedSnapshotIsFlagged`, `TestTamperedSnapshotIsFlagged` |
 | T25 | Someone with an open session (unlocked screen, stolen cookie) signs a QA disposition, or a decision is changed later | `POST …/disposition` needs `cases:dispose` and the reviewer's password again (step-up, checked only after the request is otherwise valid; failures share the sign-in limiter under a per-user key and are logged without the password); the decision names the snapshot hash the reviewer saw (must be the case's, enforced by a composite foreign key); one row per case, append-only, step-up at most 5 minutes before the decision (CHECK); `record_sha256` covers every field and is re-checked on read (`recordIntact`) | `TestDispositionNeedsStepUpAndIsFinal`, `TestDispositionStepUpIsRateLimited`, `TestDisposeRefusesBeforeStepUp`, `TestDispositionsOnPostgres` |
 | T26 | A dispatcher's typed filter request (or text pasted into it) steers the filter model to read other data, run SQL or invent sites | The model only returns filter JSON over a fixed allowlist; `ValidateFilter` refuses unknown or duplicate fields, invalid values and sites not in the typed text; chips are labelled by the server; nothing runs until the dispatcher chooses Show, under their own session and organization; text never logged; 20 requests per organization per minute | `TestValidateFilterRefusals`, `TestFilterSuggestionRefusals`, `TestFilterSuggestionRunsAsListQuery`, `TestShipmentQueryOnPostgres` |
+| T27 | A new route is added without the organization scope, or a member of one organization reaches another's data through a route that forgets to check | Every route is classified by `security_audit_test.go`: sign-in is the only public route, session and sign-out the only session-only ones, everything else must live under `/api/v1/orgs/{org}/` and is probed as a member holding every role of the other organization and of a non-existent one (identical 404, nothing written), and without a cookie (401) | `TestEveryRouteIsClassified`, `TestEveryRouteNeedsASession`, `TestEveryOrgRouteHidesOtherOrganizations` |
+| T28 | One account (a script, a stuck tab, a stolen session) floods the API or sends huge bodies | Per-user budgets per minute after the session check: 600 requests, 120 writes (`COLDTRACE_RATE_LIMIT_*`) → 429 `rate_limited` with `Retry-After`; bodies over 1 MiB refused with 413 before any handler (tighter per-endpoint limits stay: 64 KiB JSON, 256 KiB backfill); header size and read timeouts on the server | `TestPerUserRateLimits`, `TestOversizedBodiesAreRefusedBeforeAuth`, `TestLimitBody`, `TestRateLimiterWindows` |
+| T29 | Script injected into the dashboard (a device, shipment or case field rendered as markup) runs with the operator's session, or the dashboard is framed for clickjacking | Svelte escapes interpolations (no `{@html}`); a nonce-based CSP allows only the dashboard's own scripts, styles, images and connections, no inline styles except the exact SvelteKit announcer hash, `object-src 'none'`, `frame-ancestors 'none'`; API responses carry `default-src 'none'`, nosniff and `X-Frame-Options: DENY` | `web/src/csp.test.ts`, `TestSecurityHeadersOnAPIResponses`, `TestSecurityHeadersOnEveryResponse` |
 
 ## Accepted risks and open items
 
@@ -92,6 +95,14 @@ flowchart LR
 - **No per-IP login throttling.** The limiter is per email. A spray across
   many emails is slowed only by argon2id cost. To be revisited behind a real
   reverse proxy.
+- **In-memory request budgets.** The per-user limits (T28) count in each
+  API process and reset on restart, like the login limiter; staging runs one
+  replica.
+- **Dependency and image scanning.** CI runs `govulncheck` (reachable Go
+  vulnerabilities, including the standard library of the pinned toolchain)
+  and `npm audit --audit-level=high` for the dashboard; the staging image
+  workflow refuses to push an image with fixable high or critical findings
+  (Trivy). Unfixed findings are not blocking.
 - **In-memory login limiter.** It resets when the API restarts and is per
   instance.
 - **The dashboard trusts its own server.** Anyone who can run code on the

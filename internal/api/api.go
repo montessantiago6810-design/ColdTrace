@@ -59,6 +59,9 @@ type Options struct {
 	PipelinePolicy pipeline.Policy
 	// LoginLimiter defaults to 10 failures per email per 15 minutes.
 	LoginLimiter *auth.LoginLimiter
+	// RateLimits bounds requests per signed-in user (zero values take the
+	// defaults, negative values turn a limit off).
+	RateLimits RateLimits
 
 	// Backfill enables POST /api/v1/ingest/backfill for gateways.
 	Backfill ingest.BackfillStore
@@ -66,6 +69,31 @@ type Options struct {
 	BackfillConcurrency int
 	// Now is the server clock (default time.Now).
 	Now func() time.Time
+}
+
+// RateLimits are per-user request budgets per minute, counted after the
+// session is verified (so they key on the user, not on the address: every
+// dashboard request reaches the API from the dashboard server).
+type RateLimits struct {
+	// PerUser bounds all requests of one user (default DefaultRequestsPerUser).
+	PerUser int
+	// WritesPerUser bounds requests that change state: POST, PUT, PATCH
+	// and DELETE (default DefaultWritesPerUser).
+	WritesPerUser int
+}
+
+// Default per-user budgets per minute. A dashboard page load makes a few
+// API calls; an operator clicking through the board stays far below them.
+const (
+	DefaultRequestsPerUser = 600
+	DefaultWritesPerUser   = 120
+)
+
+func limitOrDefault(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	return v
 }
 
 // HealthResponse is the body of GET /api/v1/health.
@@ -103,10 +131,19 @@ func NewHandler(opts Options) http.Handler {
 		mux.Handle("POST /api/v1/ingest/backfill", newBackfillHandler(opts, logger))
 	}
 
-	return httpx.RequestID(httpx.AccessLog(logger)(mux))
+	h := httpx.LimitBody(httpx.MaxRequestBody)(mux)
+	h = httpx.SecurityHeaders(httpx.APISecurityHeaders)(h)
+	return httpx.RequestID(httpx.AccessLog(logger)(h))
 }
 
-func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logger) {
+// router is the part of http.ServeMux the route registration uses, so tests
+// can list every registered pattern (security_audit_test.go).
+type router interface {
+	Handle(pattern string, h http.Handler)
+	HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request))
+}
+
+func registerIdentityRoutes(mux router, opts Options, logger *slog.Logger) {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
@@ -118,11 +155,14 @@ func registerIdentityRoutes(mux *http.ServeMux, opts Options, logger *slog.Logge
 	mw := auth.NewMiddleware(opts.Auth, opts.Cookie, logger)
 	ih := &identityHandlers{svc: opts.Auth, cookie: opts.Cookie, limiter: limiter, members: opts.Members, logger: logger}
 
+	rl := newUserLimiter(opts.RateLimits, now, logger)
+
 	// session wraps a handler that needs a signed-in caller; org adds the
-	// organization scope and a permission check.
-	session := func(h http.HandlerFunc) http.Handler { return mw.RequireSession(h) }
+	// organization scope and a permission check. Both count the request
+	// against the caller's rate limits first.
+	session := func(h http.HandlerFunc) http.Handler { return mw.RequireSession(rl.wrap(h)) }
 	org := func(perm auth.Permission, h http.HandlerFunc) http.Handler {
-		return mw.RequireSession(mw.OrgScope(auth.Require(perm, h)))
+		return mw.RequireSession(rl.wrap(mw.OrgScope(auth.Require(perm, h))))
 	}
 
 	mux.HandleFunc("POST /api/v1/auth/login", ih.login)

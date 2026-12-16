@@ -85,6 +85,11 @@ type Config struct {
 	AITimeout     time.Duration
 	AIDailyDrafts int
 
+	// RateLimitPerUser and RateLimitWritesPerUser are the API's request
+	// budgets per signed-in user per minute (0 = no limit).
+	RateLimitPerUser       int
+	RateLimitWritesPerUser int
+
 	// Telemetry is "none" (default) or "otlp": OpenTelemetry metrics and
 	// traces exported over OTLP/HTTP to the endpoint in the standard
 	// OTEL_EXPORTER_OTLP_* variables.
@@ -145,6 +150,9 @@ func Defaults() Config {
 		AIProvider:    "mock",
 		AITimeout:     30 * time.Second,
 		AIDailyDrafts: 50,
+
+		RateLimitPerUser:       600,
+		RateLimitWritesPerUser: 120,
 
 		Telemetry: "none",
 	}
@@ -524,6 +532,22 @@ func loadAI(lookup LookupFunc, cfg *Config) []error {
 			errs = append(errs, fmt.Errorf("COLDTRACE_AI_DAILY_DRAFTS: must be an integer between 0 (no limit) and 10000, got %q", v))
 		} else {
 			cfg.AIDailyDrafts = n
+		}
+	}
+	for _, lim := range []struct {
+		name string
+		dst  *int
+	}{
+		{"COLDTRACE_RATE_LIMIT_PER_USER", &cfg.RateLimitPerUser},
+		{"COLDTRACE_RATE_LIMIT_WRITES_PER_USER", &cfg.RateLimitWritesPerUser},
+	} {
+		if v, ok := get(lookup, lim.name); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 100000 {
+				errs = append(errs, fmt.Errorf("%s: must be an integer between 0 (no limit) and 100000, got %q", lim.name, v))
+			} else {
+				*lim.dst = n
+			}
 		}
 	}
 	if cfg.AIProvider == "hosted" || cfg.AIProvider == "local" {

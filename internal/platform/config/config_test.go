@@ -69,6 +69,9 @@ func TestLoadOverrides(t *testing.T) {
 		AITimeout:     30 * time.Second,
 		AIDailyDrafts: 50,
 
+		RateLimitPerUser:       600,
+		RateLimitWritesPerUser: 120,
+
 		Telemetry: "none",
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -416,5 +419,21 @@ func TestLoadAI(t *testing.T) {
 	_, err = Load(env(map[string]string{"COLDTRACE_AI_BASE_URL": "https://user:secret-pw@models.example.test/v1"}))
 	if err == nil || strings.Contains(err.Error(), "secret-pw") {
 		t.Fatalf("credentials in base URL: %v", err)
+	}
+}
+
+func TestLoadRateLimits(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"COLDTRACE_RATE_LIMIT_PER_USER": "0", "COLDTRACE_RATE_LIMIT_WRITES_PER_USER": "30"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.RateLimitPerUser != 0 || cfg.RateLimitWritesPerUser != 30 {
+		t.Fatalf("got %d/%d", cfg.RateLimitPerUser, cfg.RateLimitWritesPerUser)
+	}
+	for _, v := range []string{"-1", "100001", "ten"} {
+		_, err := Load(env(map[string]string{"COLDTRACE_RATE_LIMIT_WRITES_PER_USER": v}))
+		if err == nil || !strings.Contains(err.Error(), "COLDTRACE_RATE_LIMIT_WRITES_PER_USER") {
+			t.Fatalf("%q: err %v", v, err)
+		}
 	}
 }
