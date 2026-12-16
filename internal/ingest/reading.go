@@ -90,11 +90,15 @@ func (e *PayloadError) Error() string {
 // Decode parses and validates one payload received at receivedAt from the
 // device identified by the topic. Numbers must be integers of the right
 // size (8.4 or 1e3 are refused), times must be RFC 3339 with an offset.
+// Field names must be spelled exactly and appear once (see checkKeys).
 // measuredAt is truncated to microseconds, the database's precision, so a
 // resent reading has exactly the same key.
 func Decode(orgID, deviceID uuid.UUID, body []byte, receivedAt time.Time, source Source) (Reading, error) {
 	if len(body) > MaxPayloadBytes {
 		return Reading{}, &PayloadError{Code: CodeTooLarge}
+	}
+	if pe := checkKeys(body, payloadKeys); pe != nil {
+		return Reading{}, pe
 	}
 	var p Payload
 	dec := json.NewDecoder(bytes.NewReader(body))

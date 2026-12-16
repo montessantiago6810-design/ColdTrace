@@ -48,12 +48,20 @@ One reading, as published on
 | `batteryPct` | integer, optional | 0 to 100 |
 
 At most 1 KiB per reading; unknown fields, fractional numbers and trailing
-data are refused. `measuredAt` may be at most 24 h ahead of the server
+data are refused. Field names must be spelled exactly as above and appear
+once: `{"seq":1,"seq":2}` is refused with `duplicate_field`, `"SEQ"` or
+`"Seq"` with `malformed_json`, so no other JSON parser (a gateway, a proxy,
+an auditor's script) can read a stored reading differently. The same holds
+for the backfill body and each of its readings. `measuredAt` may be at most 24 h ahead of the server
 clock, and at most 30 days old live or 90 days old in a backfill batch.
 
-Refusal codes: `too_large`, `malformed_json`, `missing_field`,
-`out_of_range`, `invalid_time`, and for backfill `unknown_device`. The
-ingestor logs the code and device ID, never the payload.
+Refusal codes: `too_large`, `malformed_json`, `duplicate_field`,
+`missing_field`, `out_of_range`, `invalid_time`, and for backfill
+`unknown_device`. The ingestor logs the code and device ID, never the
+payload; an unknown field is named only when it is short printable ASCII.
+A message on a topic that is not a readings topic (which the ACLs should
+make impossible) is acknowledged and dropped, logged with the topic's length
+and a SHA-256 prefix, not its text.
 
 ## Gateway backfill
 
@@ -135,6 +143,10 @@ full, so the broker holds the unacknowledged messages.
 | What | Where |
 |---|---|
 | Payload validation, boundaries, time normalization | `internal/ingest/reading_test.go` |
+| Abuse: duplicate and case-variant field names, device text kept out of errors, hostile bodies (deep nesting, NaN, BOM, UTF-16, leap seconds, size limit), `FuzzDecode` (no panic, known codes, accepted readings in range and stable through their canonical form) | `internal/ingest/abuse_test.go` |
+| Malformed MQTT: junk payloads and topics acknowledged once, counted, never stored or logged as text; messages arriving during shutdown stay unacknowledged | `internal/ingest/mqtt_abuse_test.go` |
+| Chaos: 8 seeds × repeated kills of the ingestor while 30 % of writes fail and a QoS 1 broker redelivers → never acked before commit, each message acked once, every distinct reading stored once | `internal/ingest/chaos_test.go` |
+| Credential reuse on Mosquitto: a copy takes over the device's session (never both connected), another client ID is refused, revocation closes live sessions | `internal/broker/credential_reuse_integration_test.go` |
 | Batching, ack after commit, retries, backpressure, shutdown | `internal/ingest/ingestor_test.go` |
 | Signature scheme, header parsing, per-reading backfill validation, ownership, idempotence | `internal/ingest/backfill_test.go` |
 | Backfill endpoint: outage replay (reordered, duplicates, skew, offsets, resend), refusals one by one, authentication, request shape, storage failure, revocation during the write, `busy` | `internal/api/backfill_test.go` |

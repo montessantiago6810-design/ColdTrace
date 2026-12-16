@@ -162,6 +162,8 @@ Run `make help` for the full list.
 | `make evaluate` | Run the rule evaluator ([evaluator.md](evaluator.md)); `go run ./cmd/evaluator -once` makes one pass |
 | `make alert` | Run the alerter ([alerts.md](alerts.md)): escalation timers and notifications; `go run ./cmd/alerter -once` makes one pass |
 | `make sim-register` / `make simulate` | Register simulated sensors / publish simulated readings (`SIM_DEVICES`, `SIM_ARGS`) |
+| `make demo` | `migrate` + `seed`, then runs the API, ingestor, evaluator and alerter, registers a fresh simulated fleet and publishes readings with faults (`DEMO_DEVICES`, `DEMO_SEED`, `DEMO_ARGS`; binaries, logs and fleet credentials in `.demo/`); Ctrl-C stops everything |
+| `make changelog` | Rewrite `CHANGELOG.md` from the merges on `main` ([v1 scope](release/v1-scope.md#releasing)) |
 | `make check` | `vet`, `lint`, `test`, `sqlc-check`, `web-check`, `web-test` |
 | `make test-race` | Go unit tests with the race detector |
 | `make test-integration` | Store tests against TimescaleDB, broker ACL tests against Mosquitto (see below) |
@@ -223,6 +225,8 @@ unset.
 | `COLDTRACE_AI_BASE_URL` / `COLDTRACE_AI_MODEL` / `COLDTRACE_AI_API_KEY` | — | API: endpoint, model and key for `hosted`/`local` (key required for hosted, https only) |
 | `COLDTRACE_AI_TIMEOUT` | `30s` | API: one model call, 1s–2m |
 | `COLDTRACE_AI_DAILY_DRAFTS` | `50` | API: drafts per organization per UTC day (0 = no limit) |
+| `COLDTRACE_RATE_LIMIT_PER_USER` | `600` | API: requests per signed-in user per minute, 0–100000 (0 = no limit); over it → 429 `rate_limited` with `Retry-After` |
+| `COLDTRACE_RATE_LIMIT_WRITES_PER_USER` | `120` | API: state-changing requests (POST/PUT/PATCH/DELETE) per signed-in user per minute, 0–100000 (0 = no limit) |
 | `COLDTRACE_OTEL` | `none` | Every binary: `otlp` exports OpenTelemetry metrics (every 15 s) and traces (10 % sampled) over OTLP/HTTP to the collector in the standard `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` variables. See `docs/operations/pipeline-health.md` |
 
 Invalid values stop the binary at start-up with one line per problem. The

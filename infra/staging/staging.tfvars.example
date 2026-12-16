@@ -6,4 +6,5 @@ image_repository = "ghcr.io/example-owner"
 image_tag        = "0000000000000000000000000000000000000000"
 # registry_username = "example-owner" # only for private images
 # soak_enabled      = true            # 24-hour simulator run (docs/operations/staging.md)
+# public_demo       = true            # public demo (docs/operations/public-demo.md); TF_VAR_demo_password
 # mqtt_admin_password: only after a rotation, via TF_VAR_mqtt_admin_password (runbook)

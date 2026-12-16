@@ -49,7 +49,7 @@ func TestDecodeRejects(t *testing.T) {
 	}{
 		{"empty", ``, CodeMalformed, ""},
 		{"not json", `seq=1`, CodeMalformed, ""},
-		{"array", `[1,2]`, CodeOutOfRange, ""},
+		{"array", `[1,2]`, CodeMalformed, ""},
 		{"trailing data", `{"seq":1,"measuredAt":"2027-03-04T14:05:00Z","tempCMilli":1}{}`, CodeMalformed, ""},
 		{"unknown field", `{"seq":1,"measuredAt":"2027-03-04T14:05:00Z","tempCMilli":1,"orgId":"x"}`, CodeMalformed, "orgId"},
 		{"missing seq", `{"measuredAt":"2027-03-04T14:05:00Z","tempCMilli":1}`, CodeMissingField, "seq"},

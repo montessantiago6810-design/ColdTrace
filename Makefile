@@ -15,6 +15,9 @@ SQLC          ?= sqlc
 
 LOAD_ENV := set -a; if [ -f .env ]; then . ./.env; fi; set +a;
 
+VERSION := $(shell cat VERSION)
+LDFLAGS := -X main.version=$(VERSION)
+
 .PHONY: help
 help: ## List the available targets
 	@grep -hE '^[a-z][a-z-]*:.*## ' $(MAKEFILE_LIST) | \
@@ -52,7 +55,7 @@ migrate-status: ## Show which migrations are applied
 .PHONY: run
 run: web-deps ## Run the API and the dashboard dev server (Ctrl-C stops both)
 	@$(LOAD_ENV) \
-	$(GO) build -o bin/coldtrace-api ./cmd/api; \
+	$(GO) build -ldflags '$(LDFLAGS)' -o bin/coldtrace-api ./cmd/api; \
 	trap 'kill $$(jobs -p) 2>/dev/null || true' EXIT INT TERM; \
 	bin/coldtrace-api & \
 	(cd web && exec node_modules/.bin/vite dev) & \
@@ -89,6 +92,27 @@ simulate: ## Publish simulated readings with faults (SIM_ARGS) through the broke
 .PHONY: web
 web: web-deps ## Run only the SvelteKit dev server
 	@$(LOAD_ENV) cd web && $(NPM) run dev
+
+## ---- Demo and release ----------------------------------------------------
+
+DEMO_DIR     ?= .demo
+DEMO_DEVICES ?= 8
+DEMO_SEED    ?= 2026
+DEMO_ARGS    ?= -ticks 180 -seed $(DEMO_SEED) -duplicates 0.02 -reorder 0.02 -gaps 0.002 -skewed-devices 1 -door-open 0.01
+
+.PHONY: demo
+demo: migrate seed ## Run the API, ingestor, evaluator and alerter with a simulated fleet (DEMO_SEED fixes the stream)
+	@$(LOAD_ENV) \
+	DEMO_DIR='$(DEMO_DIR)' DEMO_DEVICES='$(DEMO_DEVICES)' DEMO_ARGS='$(DEMO_ARGS)' \
+	GO='$(GO)' LDFLAGS='$(LDFLAGS)' deploy/demo/demo.sh
+
+.PHONY: demo-smoke
+demo-smoke: ## Outside-in check of a deployed dashboard (DEMO_WEB_URL, DEMO_SMOKE_PASSWORD; docs/operations/public-demo.md)
+	$(GO) run ./tools/demosmoke
+
+.PHONY: changelog
+changelog: ## Rewrite CHANGELOG.md from the merges on main (next version from VERSION)
+	$(GO) run ./tools/changelog -o CHANGELOG.md
 
 ## ---- Checks (the same ones CI runs) --------------------------------------
 

@@ -174,3 +174,61 @@ variable "otlp_headers" {
   default     = ""
   sensitive   = true
 }
+
+# --- Public demo (demo.tf) ---------------------------------------------------
+
+variable "public_demo" {
+  description = "Run this stack as the public demo: the demo password is published, a simulator publishes all the time and a cron job resets the data every night."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.public_demo || var.seed_demo
+    error_message = "public_demo needs seed_demo: visitors sign in with the demo accounts."
+  }
+}
+
+variable "demo_password" {
+  description = "Password of every demo account on the public demo. It is published, so it protects nothing; it only has to pass the API's password rules. Required with public_demo (TF_VAR_demo_password)."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.public_demo || (length(var.demo_password) >= 12 && !anytrue([for p in ["change-me", "changeme", "password"] : startswith(lower(var.demo_password), p)]))
+    error_message = "With public_demo, demo_password must have at least 12 characters and must not start with a template value (change-me, password)."
+  }
+}
+
+variable "demo_reset_schedule" {
+  description = "Cron schedule (UTC) of the public demo's data reset."
+  type        = string
+  default     = "0 4 * * *"
+
+  validation {
+    condition     = length(split(" ", var.demo_reset_schedule)) == 5
+    error_message = "demo_reset_schedule must be a five-field cron expression."
+  }
+}
+
+variable "demo_simulator_devices" {
+  description = "Simulated sensors the public demo's simulator registers per cycle."
+  type        = number
+  default     = 4
+
+  validation {
+    condition     = var.demo_simulator_devices >= 1 && var.demo_simulator_devices <= 50
+    error_message = "demo_simulator_devices must be between 1 and 50."
+  }
+}
+
+variable "demo_simulator_cycle_ticks" {
+  description = "Readings per device (one per minute) before the demo simulator registers a fresh fleet; after a reset the stream resumes within one cycle."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.demo_simulator_cycle_ticks >= 10 && var.demo_simulator_cycle_ticks <= 1440
+    error_message = "demo_simulator_cycle_ticks must be between 10 and 1440."
+  }
+}

@@ -202,6 +202,12 @@ string.
 `terraform apply -replace='random_password.demo[0]'`; the next API release
 re-seeds every demo account with it.
 
+## Public demo
+
+`public_demo = true` turns this stack into the public demo: published demo
+password, a simulator that publishes all the time, a nightly data reset and
+an outside-in smoke test every 30 minutes — see [public demo](public-demo.md).
+
 ## Soak run (24 hours)
 
 1. Set `soak_enabled = true` (optionally `soak_devices`) and apply. The
@@ -239,7 +245,8 @@ re-seeds every demo account with it.
 What was checked for this setup, without a Render account:
 
 - `terraform fmt`, `validate` and `terraform test` (11 runs on mocked
-  providers): wiring, TLS in the database URL, which service holds which
+  providers at the time; 14 with the [public demo](public-demo.md) runs):
+  wiring, TLS in the database URL, which service holds which
   secret, single instances, the soak switch and its demo-account
   precondition, a rotated admin password, image tags, input validation.
 - The Dockerfile steps replayed by hand: all seven binaries built with

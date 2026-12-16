@@ -23,6 +23,9 @@ output "service_ids" {
     evaluator = render_background_worker.evaluator.id
     alerter   = render_background_worker.alerter.id
     soak      = var.soak_enabled ? render_background_worker.soak[0].id : null
+
+    demo_simulator = var.public_demo ? render_background_worker.demo_simulator[0].id : null
+    demo_reset     = var.public_demo ? render_cron_job.demo_reset[0].id : null
   }
 }
 
@@ -30,4 +33,9 @@ output "demo_password" {
   description = "Password of the fictional demo accounts (terraform output -raw demo_password)."
   value       = local.demo_password
   sensitive   = true
+}
+
+output "demo_smoke_command" {
+  description = "Outside-in check of the deployed dashboard (also run every 30 minutes by .github/workflows/demo-monitor.yml)."
+  value       = "DEMO_WEB_URL=${local.web_origin} DEMO_SMOKE_PASSWORD=<demo password> go run ./tools/demosmoke"
 }

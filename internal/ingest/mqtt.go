@@ -2,6 +2,8 @@ package ingest
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -93,7 +95,10 @@ func (s *Subscriber) onMessage(_ mqtt.Client, msg mqtt.Message) {
 	if err != nil {
 		// The ACLs make this impossible; drop it rather than retry forever.
 		s.ing.Reject()
-		s.logger.Warn("message on an unexpected topic dropped", slog.String("topic", msg.Topic()))
+		// The topic is not logged as text: whoever published it chose it.
+		sum := sha256.Sum256([]byte(msg.Topic()))
+		s.logger.Warn("message on an unexpected topic dropped",
+			slog.Int("topic_bytes", len(msg.Topic())), slog.String("topic_sha256", hex.EncodeToString(sum[:8])))
 		msg.Ack()
 		return
 	}

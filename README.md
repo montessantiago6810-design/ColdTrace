@@ -104,7 +104,7 @@ coldtrace/
 | Week 4 | **Rule engine, MKT & alerts** — Add pure excursion, gap and MKT rules with golden fixtures, add windowed evaluator with watermarks and alerts, add acknowledgment and escalation | ✅ Done |
 | Week 5 | **Live dashboard, case files & staging** — Add org-scoped SSE stream, dispatcher board and case files, add Postgres-backed job queue and pipeline telemetry, provision staging environment | ✅ Done |
 | Week 6 | **Incident summaries, dispositions & reports** — Add case facts envelope and validated incident summaries, add QA disposition, CAPA drafts and shipment reports, add natural-language filter parsing | ✅ Done |
-| Week 7 | **Hardening & release** — Audit org scoping, add limits, CSP and scanning, run ingestion abuse and chaos suites, tag release candidate with demo target and changelog, deploy public demo with monitoring | Planned |
+| Week 7 | **Hardening & release** — Audit org scoping, add limits, CSP and scanning, run ingestion abuse and chaos suites, tag release candidate with demo target and changelog, deploy public demo with monitoring | ✅ Done |
 
 ## Getting started
 
@@ -117,12 +117,14 @@ make check             # vet, lint, tests, sqlc diff, svelte-check, Vitest
 make ingest            # MQTT ingestor (second terminal)
 make sim-register      # once: register 20 simulated sensors
 make simulate          # publish readings with duplicates, reordering, gaps and clock skew
+make demo              # or all at once: API, ingestor, evaluator, alerter and a fresh simulated fleet
 ```
 
 See [docs/setup.md](docs/setup.md) for every target, the environment variables, the demo accounts and CI.
 
 ## Documentation
 
+- [v1 scope (release candidate 1.0.0-rc.1)](docs/release/v1-scope.md) and [changelog](CHANGELOG.md)
 - [Local setup, environment variables and CI](docs/setup.md)
 - [Ingestion: guarantees, payload schema, gateway backfill](docs/ingestion.md)
 - [Shipments: profiles, lifecycle, sensor assignments and reading rollups](docs/shipments.md)
@@ -133,6 +135,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Natural-language shipment filters](docs/ai/shipment-filters.md)
 - [Pipeline health: checks, ingest counters, OpenTelemetry, runbook](docs/operations/pipeline-health.md)
 - [Staging: infrastructure, deployment, rollback and credential rotation](docs/operations/staging.md)
+- [Public demo: nightly reset, simulator and outside-in monitoring](docs/operations/public-demo.md)
 - [Role matrix](docs/security/role-matrix.md)
 - [Device identity and broker access](docs/security/device-identity.md)
 - [Threat model: identity and devices](docs/security/threat-model.md)

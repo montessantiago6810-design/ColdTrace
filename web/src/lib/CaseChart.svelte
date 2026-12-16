@@ -57,11 +57,11 @@
 	</svg>
 	<figcaption>
 		<ul class="legend">
-			<li><span class="swatch" style="background:#1d6b3a;opacity:0.25"></span>Allowed range</li>
-			<li><span class="swatch" style="background:repeating-linear-gradient(45deg,#4f5d68 0 2px,#e6ebef 2px 5px)"></span>Gap: no readings, temperature unknown</li>
-			<li><span class="swatch" style="background:#8a4a06"></span>Door open</li>
-			<li><span class="swatch" style="background:#a12c2c"></span>Above range</li>
-			<li><span class="swatch" style="background:#1f4e9c"></span>Below range</li>
+			<li><span class="swatch swatch-band"></span>Allowed range</li>
+			<li><span class="swatch swatch-gap"></span>Gap: no readings, temperature unknown</li>
+			<li><span class="swatch swatch-door"></span>Door open</li>
+			<li><span class="swatch swatch-high"></span>Above range</li>
+			<li><span class="swatch swatch-low"></span>Below range</li>
 		</ul>
 		{#if model.empty}No readings were received for this shipment by the time the case was opened.{/if}
 		Times are UTC. Gaps and episodes come from the stored rule evaluation in the snapshot.
