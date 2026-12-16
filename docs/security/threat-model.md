@@ -72,12 +72,20 @@ flowchart LR
 | T27 | A new route is added without the organization scope, or a member of one organization reaches another's data through a route that forgets to check | Every route is classified by `security_audit_test.go`: sign-in is the only public route, session and sign-out the only session-only ones, everything else must live under `/api/v1/orgs/{org}/` and is probed as a member holding every role of the other organization and of a non-existent one (identical 404, nothing written), and without a cookie (401) | `TestEveryRouteIsClassified`, `TestEveryRouteNeedsASession`, `TestEveryOrgRouteHidesOtherOrganizations` |
 | T28 | One account (a script, a stuck tab, a stolen session) floods the API or sends huge bodies | Per-user budgets per minute after the session check: 600 requests, 120 writes (`COLDTRACE_RATE_LIMIT_*`) → 429 `rate_limited` with `Retry-After`; bodies over 1 MiB refused with 413 before any handler (tighter per-endpoint limits stay: 64 KiB JSON, 256 KiB backfill); header size and read timeouts on the server | `TestPerUserRateLimits`, `TestOversizedBodiesAreRefusedBeforeAuth`, `TestLimitBody`, `TestRateLimiterWindows` |
 | T29 | Script injected into the dashboard (a device, shipment or case field rendered as markup) runs with the operator's session, or the dashboard is framed for clickjacking | Svelte escapes interpolations (no `{@html}`); a nonce-based CSP allows only the dashboard's own scripts, styles, images and connections, no inline styles except the exact SvelteKit announcer hash, `object-src 'none'`, `frame-ancestors 'none'`; API responses carry `default-src 'none'`, nosniff and `X-Frame-Options: DENY` | `web/src/csp.test.ts`, `TestSecurityHeadersOnAPIResponses`, `TestSecurityHeadersOnEveryResponse` |
+| T30 | A device or gateway sends a reading that two JSON parsers read differently (`"seq"` twice, `"SEQ"` beside `"seq"`, the Kelvin sign folding to `k`), so what is stored differs from what an auditor sees in a capture | `checkKeys` refuses duplicate field names (`duplicate_field`) and any spelling that is not exact before decoding, for MQTT payloads, the backfill body and each backfill reading | `TestDecodeRefusesAmbiguousFieldNames`, `TestBackfillRefusesAmbiguousFieldNames`, `FuzzDecode` |
+| T31 | Device-chosen text (payloads, field names, topics) is written into logs, forging log lines or smuggling instructions to whoever reads them | Rejections log only a code, the device ID and a field name that is short printable ASCII; dropped topics are logged as length + SHA-256 prefix | `TestDecodeNeverEchoesDeviceText`, `TestSubscriberMalformedMQTT` |
+| T32 | A copied device credential is used beside the real device, or keeps working after revocation | The client ID is pinned to the username, so a copy can only take over the device's session (the older one is closed; both cannot stay connected); revocation deletes the broker client, which closes its live sessions | `TestCredentialReuseOnMosquitto`, `TestDeviceACLsOnMosquitto` |
 
 ## Accepted risks and open items
 
 - **Device password reuse in transit.** Local development uses plain MQTT on
   loopback. Deployments must use `ssl://`/`mqtts://`; the API accepts those
   schemes but certificate setup is not documented yet.
+- **Chaos coverage is partial.** Process kills of the ingestor under failing
+  writes and redelivery are tested in-process (`chaos_test.go`), and the
+  live run of session 2 killed a real ingestor with `kill -9`. A broker
+  restart with queued messages and a database failover are not automated;
+  they rely on Mosquitto persistence and on the idempotent `WriteBatch`.
 - **No device secret rotation.** A suspected leak means revoking and
   registering a replacement with a new serial. Rotation in place is still
   planned.

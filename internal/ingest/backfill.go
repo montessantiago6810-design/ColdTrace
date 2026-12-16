@@ -167,6 +167,9 @@ func (e *ErrBatchShape) Error() string { return "ingest: backfill batch: " + e.R
 // listed with their index, so one bad reading never blocks the rest.
 // indexes holds the batch position of each returned reading.
 func ParseBackfill(orgID uuid.UUID, body []byte, receivedAt time.Time) ([]Reading, []int, []ItemError, error) {
+	if pe := checkKeys(body, backfillBodyKeys); pe != nil {
+		return nil, nil, nil, &ErrBatchShape{Reason: "body is not a JSON object with exactly one readings array"}
+	}
 	var req BackfillRequest
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
@@ -205,8 +208,8 @@ func decodeItem(orgID uuid.UUID, raw json.RawMessage, receivedAt time.Time) (Rea
 	if len(raw) > MaxPayloadBytes {
 		return Reading{}, &PayloadError{Code: CodeTooLarge}
 	}
-	if len(raw) == 0 || raw[0] != '{' {
-		return Reading{}, &PayloadError{Code: CodeMalformed}
+	if pe := checkKeys(raw, backfillItemKeys); pe != nil {
+		return Reading{}, pe
 	}
 	var it BackfillItem
 	dec := json.NewDecoder(bytes.NewReader(raw))
