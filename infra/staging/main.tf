@@ -45,7 +45,14 @@ locals {
 
   mqtt_admin_password = var.mqtt_admin_password != "" ? var.mqtt_admin_password : random_password.mqtt_admin.result
 
-  demo_password = var.seed_demo ? random_password.demo[0].result : ""
+  # The public demo publishes its password (var.demo_password); a private
+  # staging demo uses a generated one.
+  demo_password = var.public_demo ? var.demo_password : (var.seed_demo ? random_password.demo[0].result : "")
+
+  # Deploy and crash e-mails from Render only when something fails.
+  failure_notifications = {
+    notifications_to_send = "failure"
+  }
 }
 
 resource "render_project" "main" {
@@ -93,7 +100,7 @@ resource "random_password" "ingestor" {
 
 # Password of every fictional demo account (and of the soak's device admin).
 resource "random_password" "demo" {
-  count   = var.seed_demo ? 1 : 0
+  count   = var.seed_demo && !var.public_demo ? 1 : 0
   length  = 24
   special = false
 }
@@ -119,6 +126,7 @@ resource "render_private_service" "broker" {
   num_instances              = 1
   environment_id             = render_project.main.environments["staging"].id
   max_shutdown_delay_seconds = 30
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -155,6 +163,7 @@ resource "render_private_service" "api" {
   pre_deploy_command         = "coldtrace-predeploy"
   start_command              = "coldtrace-api"
   max_shutdown_delay_seconds = 30
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -168,6 +177,9 @@ resource "render_private_service" "api" {
     COLDTRACE_HTTP_ADDR         = { value = ":8080" }
     COLDTRACE_STAGING_SEED_DEMO = { value = tostring(var.seed_demo) }
     COLDTRACE_DEMO_PASSWORD     = { value = local.demo_password }
+    # Incident summaries and filter suggestions come from the deterministic
+    # mock: no model credentials exist in staging or on the public demo.
+    COLDTRACE_AI_PROVIDER = { value = "mock" }
   })
 
   depends_on = [render_private_service.broker]
@@ -185,6 +197,7 @@ resource "render_background_worker" "ingestor" {
   environment_id             = render_project.main.environments["staging"].id
   start_command              = "coldtrace-ingestor"
   max_shutdown_delay_seconds = 30
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -209,6 +222,7 @@ resource "render_background_worker" "evaluator" {
   environment_id             = render_project.main.environments["staging"].id
   start_command              = "coldtrace-evaluator"
   max_shutdown_delay_seconds = 30
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -232,6 +246,7 @@ resource "render_background_worker" "alerter" {
   environment_id             = render_project.main.environments["staging"].id
   start_command              = "coldtrace-alerter"
   max_shutdown_delay_seconds = 30
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -259,6 +274,7 @@ resource "render_background_worker" "soak" {
   environment_id             = render_project.main.environments["staging"].id
   start_command              = "coldtrace-soak"
   max_shutdown_delay_seconds = 10
+  notification_override      = local.failure_notifications
 
   runtime_source = {
     image = {
@@ -295,6 +311,8 @@ resource "render_web_service" "web" {
   num_instances     = 1
   environment_id    = render_project.main.environments["staging"].id
   health_check_path = "/healthz"
+
+  notification_override = local.failure_notifications
 
   runtime_source = {
     image = {

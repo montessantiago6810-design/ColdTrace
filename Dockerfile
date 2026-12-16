@@ -34,12 +34,14 @@ RUN version="$(cat VERSION)"; \
 
 FROM ${ALPINE_IMAGE} AS go
 # tzdata: organizations keep their own time zones. The shell and the scripts
-# below run the staging pre-deploy step and the simulator soak.
+# below run the staging pre-deploy step, the simulator soak (also the public
+# demo's simulator) and the public demo's nightly reset.
 RUN apk add --no-cache ca-certificates tzdata \
  && adduser -D -H -u 10001 coldtrace
 COPY --from=go-build /out/ /usr/local/bin/
 COPY --chmod=0755 deploy/staging/predeploy.sh /usr/local/bin/coldtrace-predeploy
 COPY --chmod=0755 deploy/staging/soak.sh /usr/local/bin/coldtrace-soak
+COPY --chmod=0755 deploy/staging/demo-reset.sh /usr/local/bin/coldtrace-demo-reset
 USER 10001:10001
 ENV COLDTRACE_HTTP_ADDR=:8080 \
     COLDTRACE_LOG_FORMAT=json

@@ -37,6 +37,7 @@ freeze fails CI until this document says so.
   fill typed filters ([incident summaries](../ai/incident-summaries.md),
   [shipment filters](../ai/shipment-filters.md)).
 - **Operations:** staging on Render ([staging](../operations/staging.md)),
+  public demo with nightly reset and monitoring ([public demo](../operations/public-demo.md)),
   per-user rate limits, security headers and CSP, dependency scanning.
 
 ## Frozen surfaces

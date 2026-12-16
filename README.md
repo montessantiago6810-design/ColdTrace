@@ -135,6 +135,7 @@ See [docs/setup.md](docs/setup.md) for every target, the environment variables, 
 - [Natural-language shipment filters](docs/ai/shipment-filters.md)
 - [Pipeline health: checks, ingest counters, OpenTelemetry, runbook](docs/operations/pipeline-health.md)
 - [Staging: infrastructure, deployment, rollback and credential rotation](docs/operations/staging.md)
+- [Public demo: nightly reset, simulator and outside-in monitoring](docs/operations/public-demo.md)
 - [Role matrix](docs/security/role-matrix.md)
 - [Device identity and broker access](docs/security/device-identity.md)
 - [Threat model: identity and devices](docs/security/threat-model.md)

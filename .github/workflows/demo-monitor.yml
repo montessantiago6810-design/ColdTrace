@@ -1,0 +1,55 @@
+name: Demo monitor
+
+# Outside-in check of the deployed public demo every 30 minutes
+# (tools/demosmoke): dashboard liveness, security headers, API health and
+# release version as the overview shows them, demo sign-in, the board and its
+# change stream, live ingestion from the demo simulator, sign-out.
+# A failing run is the alert: GitHub e-mails on failed scheduled workflows;
+# the JSON report is attached to the run. Render e-mails on failed deploys,
+# crashes and failed nightly resets (infra/staging notification_override).
+#
+# Settings: repository variables DEMO_WEB_URL (enables the job),
+# DEMO_EXPECT_VERSION (optional) and the secret DEMO_SMOKE_PASSWORD (the
+# published demo password). docs/operations/public-demo.md has the details.
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-monitor
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Smoke test the public demo
+    if: vars.DEMO_WEB_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEMO_WEB_URL: ${{ vars.DEMO_WEB_URL }}
+      DEMO_EXPECT_VERSION: ${{ vars.DEMO_EXPECT_VERSION }}
+      DEMO_SMOKE_PASSWORD: ${{ secrets.DEMO_SMOKE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check the demo from outside
+        run: |
+          set -o pipefail
+          go run ./tools/demosmoke -json | tee demo-smoke.json
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-smoke-${{ github.run_id }}
+          path: demo-smoke.json
+          if-no-files-found: ignore
+          retention-days: 14

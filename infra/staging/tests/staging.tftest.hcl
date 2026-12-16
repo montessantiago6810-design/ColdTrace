@@ -113,6 +113,90 @@ run "wires_the_services_together" {
     condition     = render_private_service.api.env_vars["COLDTRACE_OTEL"].value == "none"
     error_message = "telemetry stays off without a collector"
   }
+  assert {
+    condition     = render_private_service.api.env_vars["COLDTRACE_AI_PROVIDER"].value == "mock"
+    error_message = "the AI features use the mock model in staging"
+  }
+  assert {
+    condition = alltrue([for n in [
+      render_private_service.api.notification_override,
+      render_private_service.broker.notification_override,
+      render_background_worker.ingestor.notification_override,
+      render_background_worker.evaluator.notification_override,
+      render_background_worker.alerter.notification_override,
+      render_web_service.web.notification_override,
+    ] : n.notifications_to_send == "failure"])
+    error_message = "every service notifies the owner on failed deploys and crashes"
+  }
+  assert {
+    condition     = length(render_background_worker.demo_simulator) == 0 && length(render_cron_job.demo_reset) == 0 && length(random_password.demo) == 1
+    error_message = "a private staging stack has no public demo parts and a generated demo password"
+  }
+}
+
+run "public_demo_publishes_resets_and_monitors" {
+  command = apply
+
+  variables {
+    public_demo   = true
+    demo_password = "published-demo-pass-2026"
+  }
+
+  assert {
+    condition     = render_private_service.api.env_vars["COLDTRACE_DEMO_PASSWORD"].value == "published-demo-pass-2026" && length(random_password.demo) == 0
+    error_message = "the public demo seeds the published password instead of a generated one"
+  }
+  assert {
+    condition     = render_background_worker.demo_simulator[0].start_command == "coldtrace-soak" && render_background_worker.demo_simulator[0].env_vars["SOAK_REPEAT"].value == "true" && render_background_worker.demo_simulator[0].env_vars["SOAK_PREFIX"].value == "DEMO" && render_background_worker.demo_simulator[0].env_vars["SOAK_DURATION"].value == "60" && render_background_worker.demo_simulator[0].env_vars["SOAK_DEVICES"].value == "4"
+    error_message = "the demo simulator registers a small fleet every hour, forever"
+  }
+  assert {
+    condition     = render_background_worker.demo_simulator[0].env_vars["COLDTRACE_SIM_PASSWORD"].value == "published-demo-pass-2026" && render_background_worker.demo_simulator[0].env_vars["COLDTRACE_MQTT_URL"].value == "tcp://coldtrace-staging-svc:1883" && !contains(keys(render_background_worker.demo_simulator[0].env_vars), "COLDTRACE_MQTT_ADMIN_PASSWORD")
+    error_message = "the simulator signs in as the demo device admin, publishes privately and never holds broker admin credentials"
+  }
+  assert {
+    condition     = render_cron_job.demo_reset[0].start_command == "coldtrace-demo-reset" && render_cron_job.demo_reset[0].schedule == "0 4 * * *" && render_cron_job.demo_reset[0].runtime_source.image.tag == var.image_tag && render_cron_job.demo_reset[0].runtime_source.image.image_url == "ghcr.io/example/coldtrace-go"
+    error_message = "the reset runs nightly from the deployed Go image"
+  }
+  assert {
+    condition     = render_cron_job.demo_reset[0].env_vars["COLDTRACE_PUBLIC_DEMO"].value == "true" && render_cron_job.demo_reset[0].env_vars["COLDTRACE_ENV"].value == "staging" && render_cron_job.demo_reset[0].env_vars["COLDTRACE_DATABASE_URL"].value == render_private_service.api.env_vars["COLDTRACE_DATABASE_URL"].value && render_cron_job.demo_reset[0].env_vars["COLDTRACE_DEMO_PASSWORD"].value == "published-demo-pass-2026"
+    error_message = "the reset needs the staging database, the public demo flag and the demo password"
+  }
+  assert {
+    condition     = !contains(keys(render_cron_job.demo_reset[0].env_vars), "COLDTRACE_MQTT_ADMIN_PASSWORD")
+    error_message = "the reset never talks to the broker"
+  }
+  assert {
+    condition     = render_cron_job.demo_reset[0].notification_override.notifications_to_send == "failure" && render_background_worker.demo_simulator[0].notification_override.notifications_to_send == "failure"
+    error_message = "a failed reset or a crashing simulator notifies the owner"
+  }
+  assert {
+    condition     = output.service_ids.demo_reset != null && strcontains(output.demo_smoke_command, "DEMO_WEB_URL=https://staging.coldtrace.example")
+    error_message = "outputs name the demo parts and the smoke command"
+  }
+}
+
+run "public_demo_needs_the_demo_accounts" {
+  command = plan
+
+  variables {
+    public_demo   = true
+    seed_demo     = false
+    demo_password = "published-demo-pass-2026"
+  }
+
+  expect_failures = [var.public_demo]
+}
+
+run "public_demo_refuses_a_template_password" {
+  command = plan
+
+  variables {
+    public_demo   = true
+    demo_password = "change-me-please"
+  }
+
+  expect_failures = [var.demo_password]
 }
 
 run "soak_worker_registers_and_publishes_privately" {

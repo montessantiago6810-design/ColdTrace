@@ -106,6 +106,10 @@ demo: migrate seed ## Run the API, ingestor, evaluator and alerter with a simula
 	DEMO_DIR='$(DEMO_DIR)' DEMO_DEVICES='$(DEMO_DEVICES)' DEMO_ARGS='$(DEMO_ARGS)' \
 	GO='$(GO)' LDFLAGS='$(LDFLAGS)' deploy/demo/demo.sh
 
+.PHONY: demo-smoke
+demo-smoke: ## Outside-in check of a deployed dashboard (DEMO_WEB_URL, DEMO_SMOKE_PASSWORD; docs/operations/public-demo.md)
+	$(GO) run ./tools/demosmoke
+
 .PHONY: changelog
 changelog: ## Rewrite CHANGELOG.md from the merges on main (next version from VERSION)
 	$(GO) run ./tools/changelog -o CHANGELOG.md

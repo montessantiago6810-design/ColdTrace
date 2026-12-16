@@ -56,7 +56,7 @@
 
 <ul class="checks">
 	{#each p.checks as c (c.id)}
-		<li class="check check-{c.status}">
+		<li class="check check-{c.status}" data-check={c.id}>
 			<span class="badge">{statusLabels[c.status]}</span>
 			<strong>{checkLabels[c.id] ?? c.id}</strong>
 			<span>{c.message}</span>
